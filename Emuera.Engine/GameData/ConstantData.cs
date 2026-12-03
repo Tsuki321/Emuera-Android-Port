@@ -1392,7 +1392,7 @@ internal sealed class ConstantData
 	{
 		CharacterTemplate tmpl = null;
 		using var eReader = new EraStreamReader(false);
-		if (!eReader.OpenOnCache(csvPath, csvName))
+		if (!eReader.Open(csvPath, csvName))
 		{
 			output.PrintError(string.Format(trerror.FailedOpenFile.Text, eReader.Filename));
 			return;
@@ -1697,7 +1697,7 @@ internal sealed class ConstantData
 		#region EE_ERD
 		// if (!eReader.Open(csvPath))
 		// ERD機能と競合するっぽいので一旦保留
-		// if (!eReader.OpenOnCache(csvPath) && output != null)
+		// if (!eReader.Open(csvPath) && output != null)
 		if (!eReader.Open(csvPath) && output != null)
 		#endregion
 		{

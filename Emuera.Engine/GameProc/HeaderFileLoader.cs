@@ -85,7 +85,7 @@ internal sealed class HeaderFileLoader
 		//eramakerEXの仕様的には.ERHに適用するのはおかしいけど、もうEmueraの仕様になっちゃってるのでしかたないか
 		using EraStreamReader eReader = new(true);
 
-		if (!eReader.OpenOnCache(filepath, filename))
+		if (!eReader.Open(filepath, filename))
 		{
 			throw new CodeEE(string.Format(trerror.FailedOpenFile.Text, eReader.Filename));
 			//return false;

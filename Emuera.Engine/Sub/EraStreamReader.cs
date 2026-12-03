@@ -22,7 +22,7 @@ internal sealed partial class EraStreamReader : IDisposable
 	readonly bool useRename;
 	int curNo;
 	int nextNo = 1;
-	string[] _fileLines;
+	StreamReader reader;
 	public bool Open(string path)
 	{
 		return Open(path, Path.GetFileName(path));
@@ -42,7 +42,9 @@ internal sealed partial class EraStreamReader : IDisposable
 		nextNo = 0;
 		try
 		{
-			_fileLines = File.ReadAllLines(filepath, EncodingHandler.DetectEncoding(path));
+			var stream = File.OpenRead(filepath);
+			try { reader = new StreamReader(stream, EncodingHandler.DetectEncoding(stream)); }
+			catch { stream.Dispose(); throw; }
 		}
 		catch
 		{
@@ -51,33 +53,12 @@ internal sealed partial class EraStreamReader : IDisposable
 		}
 		return true;
 	}
-	public bool OpenOnCache(string path)
-	{
-
-		return OpenOnCache(path, Path.GetFileName(path));
-	}
-
-	public bool OpenOnCache(string path, string name)
-	{
-		filepath = path.ToString();
-		filename = name.ToString();
-		curNo = 0;
-		nextNo = 0;
-		_fileLines = Preload.GetFileLines(path);
-		return true;
-	}
-
-
 	public string ReadLine()
 	{
-		string ret = null;
 		curNo = nextNo;
-		if (_fileLines.Length > curNo)
-		{
-			ret = _fileLines[curNo];
-			nextNo++;
-		}
-		return ret;
+		string line = reader.ReadLine();
+		if (line != null) nextNo++;
+		return line;
 	}
 
 	[GeneratedRegex(@"\[\[.*?\]\]")]
@@ -212,7 +193,8 @@ internal sealed partial class EraStreamReader : IDisposable
 		filepath = null;
 		filename = null;
 		disposed = true;
-		_fileLines = null;
+		reader?.Dispose();
+		reader = null;
 	}
 
 	#endregion

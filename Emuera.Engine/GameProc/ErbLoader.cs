@@ -342,7 +342,7 @@ internal sealed class ErbLoader
 		labelDic.IfFileLoadClearLabelWithPath(filename);
 		using var eReader = new EraStreamReader(Config.UseRenameFile && ParserMediator.RenameDic != null);
 
-		if (!eReader.OpenOnCache(filepath, filename))
+		if (!eReader.Open(filepath, filename))
 		{
 			output.PrintError(string.Format(trerror.FailedOpenFile.Text, eReader.Filename));
 		}

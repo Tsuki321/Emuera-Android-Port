@@ -72,7 +72,6 @@ internal static class GlobalStatic
 		Console?.Dispose();
 		Sound?.Dispose();
 		MinorShift.Emuera.Content.AppContents.UnloadContents();
-		MinorShift.Emuera.Sub.Preload.Clear();
 		ConfigData.ResetForGame();
 		Config.ClearFont();
 		ctrlZ = new();

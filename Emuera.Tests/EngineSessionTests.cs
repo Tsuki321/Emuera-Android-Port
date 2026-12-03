@@ -4,6 +4,7 @@ using MinorShift.Emuera;
 using MinorShift.Emuera.GameProc;
 using MinorShift.Emuera.GameView;
 using MinorShift.Emuera.Platform;
+using EraTW.Content;
 using Xunit;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -12,6 +13,39 @@ namespace Emuera.Tests;
 
 public class EngineSessionTests
 {
+    [Fact]
+    [Trait("Category", "GitGud")]
+    public async Task GitGudGameReachesItsTitleScreen()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "eratw-gitgud-" + Guid.NewGuid());
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            string revision = await GitGud.GetHeadAsync(timeout.Token);
+            var store = new GameContentStore(Path.Combine(root, "content"));
+            var game = await GitGud.InstallAsync(store, revision, new Progress<long>(), timeout.Token);
+            Assert.Equal(revision, store.Installed?.Revision);
+            GlobalStatic.Reset();
+            GlobalStatic.Paths = new TestPaths(game.Directory);
+            GlobalStatic.Dialogs = new TestDialogs();
+            ConfigData.Instance.LoadConfig();
+            using var console = new EmueraConsole(new TestHost());
+            console.Initialize();
+            if (console.IsError)
+            {
+                var output = Output(console);
+                Assert.Fail($"Title startup failed. Engine diagnostics are kept out of CI logs. " +
+                            $"Output lines: {console.DisplayLineList.Count}, characters: {output.Length}.");
+            }
+            Assert.True(console.inputReq.ID > 0, "The game did not request title-screen input.");
+        }
+        finally
+        {
+            GlobalStatic.Reset();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

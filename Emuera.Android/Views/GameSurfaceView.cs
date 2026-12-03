@@ -16,7 +16,7 @@ namespace Emuera.Android.Views;
 /// <summary>
 /// Custom Android View that renders the ERA console display lines using SkiaSharp.
 /// Touch events are translated to button clicks and scroll gestures.
-/// Renders by drawing to an off-screen SKBitmap then blitting to Android Canvas.
+/// Renders Skia content directly into the Android bitmap.
 /// Supports kinetic (fling) scrolling and right-click mode simulation.
 /// </summary>
 public class GameSurfaceView : View
@@ -54,17 +54,13 @@ public class GameSurfaceView : View
     // Gesture detector for long-press copy
     private readonly GestureDetector _gestureDetector;
 
-    // Off-screen SkiaSharp surface
-    private SKBitmap? _skBitmap;
-    private SKCanvas? _skCanvas;
+    [DllImport("libjnigraphics.so")]
+    private static extern int AndroidBitmap_lockPixels(IntPtr env, IntPtr bitmap, out IntPtr pixels);
+
+    [DllImport("libjnigraphics.so")]
+    private static extern int AndroidBitmap_unlockPixels(IntPtr env, IntPtr bitmap);
+
     private global::Android.Graphics.Bitmap? _androidBitmap;
-
-    // Cached pixel buffer to avoid per-frame byte[] allocation when blitting to Android.
-    private byte[]? _pixelBuffer;
-
-    // Dirty flag: set to true whenever the SkiaSharp bitmap needs to be redrawn.
-    // When false, OnDraw skips the expensive DrawConsole + Marshal.Copy pass and
-    // re-blits the already-rendered pixel buffer, saving CPU on static frames.
     private volatile bool _skBitmapDirty = true;
 
     // Right-click mode: when true, the next tap fires a right-click instead of left-click.
@@ -116,33 +112,18 @@ public class GameSurfaceView : View
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
-        // Recreate off-screen bitmap when view size changes
-        _skCanvas?.Dispose();
-        _skBitmap?.Dispose();
-        _androidBitmap?.Recycle();
         _androidBitmap?.Dispose();
-        _pixelBuffer = null;
-        if (w > 0 && h > 0)
-        {
-            // BGRA8888 matches Android's ARGB_8888 byte order on little-endian ARM
-            _skBitmap = new SKBitmap(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
-            _skCanvas = new SKCanvas(_skBitmap);
-            _androidBitmap = global::Android.Graphics.Bitmap.CreateBitmap(w, h, global::Android.Graphics.Bitmap.Config.Argb8888!);
-            // Pre-allocate pixel buffer so OnDraw doesn't allocate per frame.
-            _pixelBuffer = new byte[w * h * 4];
-            // New bitmap always needs a full render.
-            _skBitmapDirty = true;
-        }
+        _androidBitmap = w > 0 && h > 0
+            ? global::Android.Graphics.Bitmap.CreateBitmap(w, h, global::Android.Graphics.Bitmap.Config.Argb8888!)
+            : null;
+        _skBitmapDirty = true;
     }
 
     protected override void OnDraw(global::Android.Graphics.Canvas? canvas)
     {
         base.OnDraw(canvas!);
-        if (canvas == null || _skBitmap == null || _skCanvas == null || _androidBitmap == null) return;
+        if (canvas == null || _androidBitmap == null) return;
 
-        // Only re-render the SkiaSharp bitmap when content or scroll position changed.
-        // Skipping DrawConsole + Marshal.Copy on clean frames saves significant CPU time,
-        // especially in input-wait state where the screen is static.
         if (_skBitmapDirty)
         {
             object? sync = _console?.Dispatcher?.SyncRoot;
@@ -151,36 +132,32 @@ public class GameSurfaceView : View
             {
                 try
                 {
-                    _skBitmapDirty = false;
-                    _skCanvas.Clear(SKColors.Black);
-                    DrawConsole(_skCanvas, Width, Height);
+                    DrawIntoBitmap(_androidBitmap);
                 }
                 finally { if (sync != null) Monitor.Exit(sync); }
             }
             else PostInvalidateDelayed(16);
 
-            if (_pixelBuffer != null)
-                Marshal.Copy(_skBitmap.GetPixels(), _pixelBuffer, 0, _pixelBuffer.Length);
         }
-
-        // Copy SkiaSharp pixels into the Android Bitmap.
-        // IMPORTANT: Java.Nio.ByteBuffer.Wrap(byte[]) copies the C# array into a separate
-        // Java-managed array at construction time, so the ByteBuffer must be created fresh
-        // each frame from the updated _pixelBuffer — a pre-cached wrapper would always
-        // contain the initial zeros, causing the screen to remain black on every frame.
-        if (_pixelBuffer != null)
-        {
-            using var byteBuffer = Java.Nio.ByteBuffer.Wrap(_pixelBuffer)!;
-            _androidBitmap.CopyPixelsFromBuffer(byteBuffer);
-        }
-        else
-        {
-            // Fallback (should not normally be reached after OnSizeChanged).
-            using var byteBuffer = Java.Nio.ByteBuffer.Wrap(_skBitmap.Bytes)!;
-            _androidBitmap.CopyPixelsFromBuffer(byteBuffer);
-        }
-
         canvas.DrawBitmap(_androidBitmap, 0, 0, null);
+    }
+
+    private void DrawIntoBitmap(global::Android.Graphics.Bitmap bitmap)
+    {
+        var env = global::Android.Runtime.JNIEnv.Handle;
+        if (AndroidBitmap_lockPixels(env, bitmap.Handle, out var pixels) != 0)
+            return;
+        try
+        {
+            var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info, pixels, bitmap.RowBytes);
+            if (surface == null) return;
+            _skBitmapDirty = false;
+            surface.Canvas.Clear(SKColors.Black);
+            DrawConsole(surface.Canvas, bitmap.Width, bitmap.Height);
+            surface.Canvas.Flush();
+        }
+        finally { AndroidBitmap_unlockPixels(env, bitmap.Handle); }
     }
 
     private void DrawConsole(SKCanvas canvas, int viewWidth, int viewHeight)
@@ -662,9 +639,6 @@ public class GameSurfaceView : View
             _velocityTracker = null;
             _overScroller.Dispose();
             _textPaint.Dispose();
-            _skCanvas?.Dispose();
-            _skBitmap?.Dispose();
-            _androidBitmap?.Recycle();
             _androidBitmap?.Dispose();
             _cjkFallback?.Dispose();
             foreach (var tf in _typefaceCache.Values)

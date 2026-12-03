@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
     <ProjectReference Include="..\Emuera.Engine\Emuera.Engine.csproj" />
+    <ProjectReference Include="..\EraTW.Content\EraTW.Content.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\fixtures\compatibility\CSV\**\*" Link="Fixtures\CSV\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -57,8 +57,6 @@ internal sealed partial class Process(EmueraConsole view)
 	{
 		var stopWatch = new Stopwatch();
 		stopWatch.Start();
-		await Preload.Load(Program.ErbDir);
-		await Preload.Load(Program.CsvDir);
 		LexicalAnalyzer.UseMacro = false;
 		state = new ProcessState(console);
 		originalState = state;
@@ -248,8 +246,6 @@ internal sealed partial class Process(EmueraConsole view)
 
 	public async Task ReloadErb()
 	{
-		await Preload.Load(Program.ErbDir);
-		await Preload.Load(Program.CsvDir);
 		saveCurrentState(false);
 		state.SystemState = SystemStateCode.System_Reloaderb;
 		ErbLoader loader = new(console, exm, this);
@@ -261,7 +257,6 @@ internal sealed partial class Process(EmueraConsole view)
 	{
 		saveCurrentState(false);
 		state.SystemState = SystemStateCode.System_Reloaderb;
-		await Preload.Load(paths);
 		var loader = new ErbLoader(console, exm, this);
 		await loader.LoadErbList(paths, labelDic);
 		console.ReadAnyKey();
