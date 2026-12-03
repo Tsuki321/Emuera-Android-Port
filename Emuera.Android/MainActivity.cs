@@ -5,6 +5,7 @@ using Android.Views;
 using Android.Widget;
 using Emuera.Android.Platform;
 using EraTW.Content;
+using OperationCanceledException = System.OperationCanceledException;
 
 namespace Emuera.Android;
 

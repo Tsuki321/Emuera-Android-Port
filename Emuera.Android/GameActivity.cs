@@ -107,6 +107,8 @@ public class GameActivity : Activity
                 surfaceView.SetConsole(_console);
                 inputBar.SetConsole(_console);
                 _console.Initialize();
+                if (!_console.IsError)
+                    global::Android.Util.Log.Info("EraTW", "Interpreter ready");
             }
             catch (Exception ex)
             {

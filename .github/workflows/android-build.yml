@@ -56,6 +56,30 @@ jobs:
           path: Emuera.Android/bin/Release/net10.0-android/*-Signed.apk
           if-no-files-found: error
 
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: eratw-android
+          path: apk
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch EraTW and play the test fixture
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python3 scripts/android_smoke.py apk/*-Signed.apk
+
   gitgud-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.gitgud_smoke
     runs-on: ubuntu-latest

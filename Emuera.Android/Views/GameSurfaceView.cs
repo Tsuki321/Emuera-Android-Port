@@ -62,6 +62,7 @@ public class GameSurfaceView : View
 
     private global::Android.Graphics.Bitmap? _androidBitmap;
     private volatile bool _skBitmapDirty = true;
+    private bool _renderReported;
 
     // Right-click mode: when true, the next tap fires a right-click instead of left-click.
     private bool _rightClickMode = false;
@@ -156,6 +157,11 @@ public class GameSurfaceView : View
             surface.Canvas.Clear(SKColors.Black);
             DrawConsole(surface.Canvas, bitmap.Width, bitmap.Height);
             surface.Canvas.Flush();
+            if (!_renderReported && _console?.DisplayLineList.Count > 0)
+            {
+                _renderReported = true;
+                global::Android.Util.Log.Info("EraTW", "Game surface rendered");
+            }
         }
         finally { AndroidBitmap_unlockPixels(env, bitmap.Handle); }
     }

@@ -34,8 +34,17 @@ public class EngineSessionTests
             if (console.IsError)
             {
                 var output = Output(console);
-                Assert.Fail($"Title startup failed. Engine diagnostics are kept out of CI logs. " +
-                            $"Output lines: {console.DisplayLineList.Count}, characters: {output.Length}.");
+                var engineFrames = System.Text.RegularExpressions.Regex.Matches(output,
+                    @"(?m)^\s*at ((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.<>]+)")
+                    .Select(match => match.Groups[1].Value);
+                var exceptionTypes = System.Text.RegularExpressions.Regex.Matches(output,
+                    @"(?m)^((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.]+Exception):")
+                    .Select(match => match.Groups[1].Value);
+                var current = GlobalStatic.Process?.getCurrentLine;
+                Assert.Fail($"Title startup failed. Game data loaded: {GlobalStatic.GameBaseData != null}. " +
+                            $"Labels loaded: {GlobalStatic.Process?.LabelDictionary != null}. " +
+                            $"Current instruction: {(current as InstructionLine)?.FunctionCode}, line {current?.Position?.LineNo}. " +
+                            $"Engine errors: {string.Join(", ", exceptionTypes.Concat(engineFrames))}.");
             }
             Assert.True(console.inputReq.ID > 0, "The game did not request title-screen input.");
         }
