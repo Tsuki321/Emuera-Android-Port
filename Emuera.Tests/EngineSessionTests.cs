@@ -115,6 +115,7 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
             });
             Assert.Null(error);
             Assert.True(Output(console!).Contains("READY 日本語 中文"), Output(console!));
+            Assert.DoesNotContain("UNREACHABLE", Output(console!));
             Assert.Contains("FILE=1", Output(console!));
             Assert.Contains("FILES=1", Output(console!));
             Assert.Equal(InputType.IntValue, console!.inputReq.InputType);

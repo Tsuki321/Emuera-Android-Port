@@ -437,9 +437,13 @@ internal sealed class ErbLoader
 				{
 					if (nextLine is GotoLabelLine gotoLabel)
 					{
-						noError = false;
-						if (Config.FunctionNotFoundWarning != DisplayWarningFlag.IGNORE)
-							ParserMediator.Warn(nextLine.ErrMes, position, 2);
+						gotoLabel.ParentLabelLine = lastLabelLine;
+						if (lastLabelLine != null && !labelDic.AddLabelDollar(gotoLabel))
+						{
+							var prior = labelDic.GetLabelDollar(gotoLabel.LabelName, lastLabelLine).Position.Value;
+							ParserMediator.Warn(string.Format(trerror.LabelIsAlreadyDefined.Text,
+								gotoLabel.LabelName, prior.Filename, prior.LineNo), position, 2);
+						}
 					}
 				}
 				if (nextLine is InvalidLine)

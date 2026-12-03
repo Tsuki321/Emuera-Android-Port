@@ -28,6 +28,9 @@ def wait_for(probe, description, timeout=60):
         if value:
             return value
         time.sleep(1)
+    print("Visible labels:", [(n.get("text"), n.get("content-desc"), n.get("enabled")) for n in nodes()
+                              if n.get("text") or n.get("content-desc")])
+    print(adb("logcat", "-b", "crash", "-d", check=False))
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
@@ -63,7 +66,7 @@ def tap(label, timeout=60):
 
 
 def launch():
-    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity").strip())
 
 
 def play():

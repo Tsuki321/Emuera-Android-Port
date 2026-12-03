@@ -62,7 +62,8 @@ public sealed class MainActivity : Activity
     {
         base.OnResume();
         long now = SystemClock.ElapsedRealtime();
-        if (busy || (lastAutomaticCheck is long previous && now - previous < 60_000))
+        if (busy || store!.Installed == null ||
+            (lastAutomaticCheck is long previous && now - previous < 60_000))
             return;
         lastAutomaticCheck = now;
         _ = CheckForUpdate();
@@ -133,9 +134,10 @@ public sealed class MainActivity : Activity
     {
         var current = store!.Installed;
         play.Enabled = current != null;
+        update.Text = current == null ? "Download from GitGud" : "Check GitGud now";
         update.Enabled = !busy;
         import.Enabled = !busy;
-        string installed = current == null ? "The game is ready to download or import." : $"Installed · {current.Revision[..10]}";
+        string installed = current == null ? "Choose how to install the game." : $"Installed · {current.Revision[..10]}";
         status.Text = message == null ? installed : $"{message}\n{installed}";
     }
 

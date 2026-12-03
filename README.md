@@ -7,8 +7,8 @@ based on the Emuera Android port and its EEv56 interpreter. EraTW contains adult
 
 1. Download the `eratw-android` artifact from a successful [Android Build run](https://github.com/Tsuki321/Emuera-Android-Port/actions/workflows/android-build.yml?query=branch%3Aandroid%2Feratw).
 2. Unzip the artifact and open the signed APK on your Android device.
-3. Start **EraTW**. The app checks GitGud and downloads the initial game files. To
-   install offline, tap **Import GitGud ZIP** and select the original AnonTW ZIP.
+3. Start **EraTW** and tap **Download from GitGud** for the initial install. For
+   offline installation, tap **Import GitGud ZIP** and select the original AnonTW ZIP.
 4. Tap **Play** once the installer finishes.
 
 The APK uses development signing in CI. Game updates use the installed APK and
@@ -16,7 +16,7 @@ preserve its save directory. APK upgrades require the same Android signing key.
 
 ## Game updates
 
-The launcher checks the [AnonTW English Modding branch](https://gitgud.io/Legis1998/anon-tw/-/tree/anon-tw_eng-modding)
+After installation, the launcher checks the [AnonTW English Modding branch](https://gitgud.io/Legis1998/anon-tw/-/tree/anon-tw_eng-modding)
 when it opens or returns to the foreground. **Check GitGud now** makes an immediate
 check. An unchanged commit needs no download. A new commit uses a full ZIP, about
 300 MB for the initial snapshot. The game can keep using its installed revision
