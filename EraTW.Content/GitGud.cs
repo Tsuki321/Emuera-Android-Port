@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 
 namespace EraTW.Content;
@@ -15,7 +16,8 @@ public static class GitGud
 
     public static async Task<string> GetHeadAsync(CancellationToken cancellationToken)
     {
-        using var response = await Client.GetAsync("branches/anon-tw_eng-modding", cancellationToken);
+        using var response = await GetAsync("branches/anon-tw_eng-modding",
+            HttpCompletionOption.ResponseContentRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
         if (json.RootElement.TryGetProperty("commit", out var commit) &&
@@ -32,12 +34,32 @@ public static class GitGud
     {
         if (!GameContentStore.IsRevision(revision))
             throw new ArgumentException("Expected a Git commit ID.", nameof(revision));
-        using var response = await Client.GetAsync($"archive.zip?sha={revision}",
+        using var response = await GetAsync($"archive.zip?sha={revision}",
             HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
-        if (response.StatusCode != System.Net.HttpStatusCode.OK)
+        if (response.StatusCode != HttpStatusCode.OK)
             throw new IOException("GitGud did not return a complete ZIP file.");
         await using var archive = await response.Content.ReadAsStreamAsync(cancellationToken);
         return await store.InstallAsync(archive, revision, progress, cancellationToken);
+    }
+
+    private static async Task<HttpResponseMessage> GetAsync(
+        string path, HttpCompletionOption completion, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            var response = await Client.GetAsync(path, completion, cancellationToken);
+            if (attempt == 3 || response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable))
+                return response;
+            var retry = response.Headers.RetryAfter;
+            TimeSpan delay = retry?.Delta ?? (retry?.Date is { } date
+                ? date - DateTimeOffset.UtcNow
+                : TimeSpan.FromSeconds(5 * (1 << attempt)));
+            if (delay > TimeSpan.FromMinutes(1))
+                return response;
+            response.Dispose();
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, cancellationToken);
+        }
     }
 }

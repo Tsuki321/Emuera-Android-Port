@@ -31,7 +31,11 @@ def wait_for(probe, description, timeout=60):
 
 
 def nodes():
-    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+    path = "/sdcard/eratw-window.xml"
+    result = adb("shell", "uiautomator", "dump", path, check=False)
+    if "dumped to" not in result:
+        return []
+    xml = adb("exec-out", "cat", path)
     start = xml.find("<?xml")
     end = xml.find("</hierarchy>")
     if start == -1 or end == -1:
