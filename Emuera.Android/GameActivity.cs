@@ -95,7 +95,7 @@ public class GameActivity : Activity
                 GlobalStatic.Dialogs = new AndroidPlatformDialogs(this);
                 GlobalStatic.Sound = new AndroidPlatformSound();
                 GlobalStatic.Lifecycle = new AndroidLifecycle(this);
-                ConfigData.Instance.LoadConfig();
+                ConfigData.Instance.LoadConfig(deferScriptArguments: true);
                 // Discover TTF/OTF/TTC files in the game's font/ directory so the
                 // engine can report them as "installed" and SkiaSharp can load them.
                 LoadCustomFonts();

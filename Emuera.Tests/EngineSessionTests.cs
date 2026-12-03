@@ -30,7 +30,7 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
             GlobalStatic.Reset();
             GlobalStatic.Paths = new TestPaths(game.Directory);
             GlobalStatic.Dialogs = new TestDialogs();
-            ConfigData.Instance.LoadConfig();
+            ConfigData.Instance.LoadConfig(deferScriptArguments: true);
             using var console = new EmueraConsole(new TestHost());
             var stopwatch = Stopwatch.StartNew();
             console.Initialize();
@@ -64,8 +64,14 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
                 console.PressEnterKey(false, "", false);
             Assert.False(console.IsError, "The game failed while dismissing the startup notice.");
             Assert.Equal(InputType.IntValue, console.inputReq.InputType);
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
             report.WriteLine($"GitGud {revision} reached the title menu in {stopwatch.Elapsed.TotalSeconds:F1} s. " +
-                             $"Host peak working set: {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / (1024 * 1024)} MiB.");
+                             $"Host working set: {process.WorkingSet64 / (1024 * 1024)} MiB. " +
+                             $"Host peak working set: {process.PeakWorkingSet64 / (1024 * 1024)} MiB.");
+            long request = console.inputReq.ID;
+            console.PressEnterKey(false, "0", false);
+            Assert.False(console.IsError, "The game failed after choosing New Game.");
+            Assert.True(console.inputReq.ID > request, "New Game did not advance to the next prompt.");
         }
         finally
         {
@@ -82,7 +88,8 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
         string root = Path.Combine(Path.GetTempPath(), "emuera-session-" + Guid.NewGuid());
         Directory.CreateDirectory(Path.Combine(root, "CSV"));
         Directory.CreateDirectory(Path.Combine(root, "ERB"));
-        File.WriteAllText(Path.Combine(root, "CSV", "_default.config"), "Max history log lines:650\n", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(root, "CSV", "_default.config"),
+            "Max history log lines:650\nReduce argument on load:YES\n", Encoding.UTF8);
         File.WriteAllText(Path.Combine(root, "CSV", "_fixed.config"),
             "Max history log lines:700\nSearch subfolders:YES\n", Encoding.UTF8);
         foreach (string file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures"), "*", SearchOption.AllDirectories))
@@ -105,9 +112,10 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
             GlobalStatic.Dialogs = new TestDialogs();
             await Run(dispatcher, () =>
             {
-                ConfigData.Instance.LoadConfig();
+                ConfigData.Instance.LoadConfig(deferScriptArguments: true);
                 Assert.Equal(700, Config.MaxLog);
                 Assert.True(Config.SearchSubdirectory);
+                Assert.False(Config.NeedReduceArgumentOnLoad);
                 ConfigData.Instance.GetConfigItem(ConfigCode.SystemSaveInBinary).SetValue(binarySave);
                 Config.SetConfig(ConfigData.Instance);
                 console = new EmueraConsole(host) { Dispatcher = dispatcher };

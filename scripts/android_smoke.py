@@ -69,15 +69,15 @@ def launch():
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity").strip())
 
 
-def play():
+def play(timeout=60):
     adb("logcat", "-c")
-    tap("Play")
+    tap("Play", timeout)
 
     def ready():
         log = adb("logcat", "-d", "-s", "EraTW:I")
         return "Interpreter ready" in log and "Game surface rendered" in log
 
-    wait_for(ready, "interpreter startup and first rendered frame")
+    wait_for(ready, "interpreter startup and first rendered frame", timeout)
     wait_for(lambda: find("OK"), "game input controls")
     if adb("logcat", "-b", "crash", "-d").strip():
         raise RuntimeError("Android crash buffer is not empty after game launch")
@@ -119,6 +119,20 @@ def main():
         launch()
         play()
         print("Installed the signed APK, imported the offline fixture, rendered it, and reopened it after force-stop.")
+
+    if os.environ.get("ERATW_LIVE_EMULATOR") == "true":
+        adb("shell", "pm", "clear", PACKAGE)
+        adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+        adb("shell", "svc", "wifi", "enable")
+        adb("shell", "svc", "data", "enable")
+        launch()
+        tap("Download from GitGud")
+        play(240)
+        summary = adb("shell", "dumpsys", "meminfo", PACKAGE)
+        for line in summary.splitlines():
+            if "TOTAL PSS:" in line:
+                print(line.strip())
+        print("EraTW downloaded from GitGud and rendered on the Android emulator.")
 
 
 if __name__ == "__main__":

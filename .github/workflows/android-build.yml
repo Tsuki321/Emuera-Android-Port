@@ -60,6 +60,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    env:
+      ERATW_LIVE_EMULATOR: ${{ inputs.gitgud_smoke }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -77,6 +79,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
+          ram-size: 4096M
           disable-animations: true
           script: python3 scripts/android_smoke.py apk/*-Signed.apk
 
@@ -90,4 +93,4 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Install the current GitGud snapshot and start the interpreter
-        run: dotnet test Emuera.Tests/Emuera.Tests.csproj --filter 'Category=GitGud' --logger 'console;verbosity=detailed'
+        run: dotnet test Emuera.Tests/Emuera.Tests.csproj -c Release --filter 'Category=GitGud' --logger 'console;verbosity=detailed'

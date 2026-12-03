@@ -691,7 +691,7 @@ internal sealed class ConfigData
 		return true;
 	}
 
-	public bool LoadConfig()
+	public bool LoadConfig(bool deferScriptArguments = false)
 	{
 		JSONConfig.Load();
 		string defaultConfigPath = PathHelper.FindFileCaseInsensitive(Program.CsvDir + "_default.config");
@@ -702,6 +702,8 @@ internal sealed class ConfigData
 			fixedConfigPath = Program.CsvDir + "fixed.config";
 
 		loadConfig(defaultConfigPath, false);
+		if (deferScriptArguments)
+			GetItem(ConfigCode.ReduceArgumentOnLoad).SetValue(ReduceArgumentOnLoadFlag.NO);
 		loadConfig(configPath, false);
 		loadConfig(fixedConfigPath, true);
 
