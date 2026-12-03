@@ -90,4 +90,4 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Install the current GitGud snapshot and start the interpreter
-        run: dotnet test Emuera.Tests/Emuera.Tests.csproj --filter 'Category=GitGud'
+        run: dotnet test Emuera.Tests/Emuera.Tests.csproj --filter 'Category=GitGud' --logger 'console;verbosity=detailed'

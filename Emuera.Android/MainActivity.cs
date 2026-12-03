@@ -9,7 +9,8 @@ using OperationCanceledException = System.OperationCanceledException;
 
 namespace Emuera.Android;
 
-[Activity(Label = "EraTW", MainLauncher = true, Exported = true, Theme = "@style/AppTheme")]
+[Activity(Name = "io.github.tsuki321.eratw.MainActivity", Label = "EraTW",
+          MainLauncher = true, Exported = true, Theme = "@style/AppTheme")]
 public sealed class MainActivity : Activity
 {
     private const int PickZip = 1001;

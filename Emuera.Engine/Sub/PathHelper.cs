@@ -13,7 +13,7 @@ internal static class PathHelper
 {
 	// Cache the platform check so we don't call RuntimeInformation on every access.
 	private static readonly bool _isCaseSensitive =
-		RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
+		OperatingSystem.IsAndroid() || RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
 		RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD);
 
 	/// <summary>

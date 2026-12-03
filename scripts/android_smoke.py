@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 import sys
@@ -62,8 +63,7 @@ def tap(label, timeout=60):
 
 
 def launch():
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-        "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
 
 
 def play():
@@ -81,6 +81,10 @@ def play():
 
 
 def main():
+    aapt = sorted(Path(os.environ["ANDROID_HOME"]).glob("build-tools/*/aapt"))[-1]
+    metadata = subprocess.check_output([aapt, "dump", "badging", sys.argv[1]], text=True)
+    assert f"package: name='{PACKAGE}'" in metadata, "Unexpected Android package ID"
+    assert f"launchable-activity: name='{PACKAGE}.MainActivity'" in metadata, "Missing launcher activity"
     with tempfile.TemporaryDirectory() as temp:
         archive = Path(temp) / FIXTURE
         fixture = Path("fixtures/compatibility")

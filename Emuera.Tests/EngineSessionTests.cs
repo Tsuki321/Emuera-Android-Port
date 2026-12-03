@@ -1,5 +1,7 @@
 using System.Drawing;
+using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using MinorShift.Emuera;
 using MinorShift.Emuera.GameProc;
 using MinorShift.Emuera.GameView;
@@ -11,7 +13,7 @@ using Xunit;
 
 namespace Emuera.Tests;
 
-public class EngineSessionTests
+public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
 {
     [Fact]
     [Trait("Category", "GitGud")]
@@ -30,23 +32,40 @@ public class EngineSessionTests
             GlobalStatic.Dialogs = new TestDialogs();
             ConfigData.Instance.LoadConfig();
             using var console = new EmueraConsole(new TestHost());
+            var stopwatch = Stopwatch.StartNew();
             console.Initialize();
             if (console.IsError)
             {
                 var output = Output(console);
-                var engineFrames = System.Text.RegularExpressions.Regex.Matches(output,
+                var engineFrames = Regex.Matches(output,
                     @"(?m)^\s*at ((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.<>]+)")
                     .Select(match => match.Groups[1].Value);
-                var exceptionTypes = System.Text.RegularExpressions.Regex.Matches(output,
+                var exceptionTypes = Regex.Matches(output,
                     @"(?m)^((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.]+Exception):")
                     .Select(match => match.Groups[1].Value);
+                var warningSites = console.DisplayLineList.SelectMany(line => line.Buttons)
+                    .Select(button => button.ErrPos).Where(position => position != null)
+                    .Select(position => $"{Path.GetExtension(position.Filename)}:{position.LineNo}").Distinct();
+                var diagnosticKeys = new[] { typeof(EvilMask.Emuera.Lang.Error), typeof(EvilMask.Emuera.Lang.SystemLine) }
+                    .SelectMany(type => type.GetProperties())
+                    .Where(property => property.GetValue(null) is EvilMask.Emuera.Lang.TranslatableString template &&
+                        template.Text.Length > 8 && Regex.IsMatch(output, string.Join(".{0,250}?",
+                            Regex.Split(template.Text, @"\{\d+\}").Select(Regex.Escape))))
+                    .Select(property => property.Name);
                 var current = GlobalStatic.Process?.getCurrentLine;
                 Assert.Fail($"Title startup failed. Game data loaded: {GlobalStatic.GameBaseData != null}. " +
-                            $"Labels loaded: {GlobalStatic.Process?.LabelDictionary != null}. " +
+                            $"Labels initialized: {GlobalStatic.Process?.LabelDictionary?.Initialized}. " +
                             $"Current instruction: {(current as InstructionLine)?.FunctionCode}, line {current?.Position?.LineNo}. " +
-                            $"Engine errors: {string.Join(", ", exceptionTypes.Concat(engineFrames))}.");
+                            $"Engine errors: {string.Join(", ", exceptionTypes.Concat(engineFrames))}. " +
+                            $"Parser locations: {string.Join(", ", warningSites.TakeLast(20))}. " +
+                            $"Diagnostic keys: {string.Join(", ", diagnosticKeys)}.");
             }
-            Assert.True(console.inputReq.ID > 0, "The game did not request title-screen input.");
+            if (console.IsWaitingEnterKey)
+                console.PressEnterKey(false, "", false);
+            Assert.False(console.IsError, "The game failed while dismissing the startup notice.");
+            Assert.Equal(InputType.IntValue, console.inputReq.InputType);
+            report.WriteLine($"GitGud {revision} reached the title menu in {stopwatch.Elapsed.TotalSeconds:F1} s. " +
+                             $"Host peak working set: {System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / (1024 * 1024)} MiB.");
         }
         finally
         {

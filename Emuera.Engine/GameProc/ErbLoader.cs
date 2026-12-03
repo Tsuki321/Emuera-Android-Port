@@ -51,7 +51,7 @@ internal sealed class ErbLoader
 		labelDic.Initialized = false;
 		#region EE_ファイル読み込み順拡張
 		var firstDir = Directory.GetDirectories(erbDir, "*#*", Config.SearchSubdirectory ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
-		List<string> loadedFiles = new List<string>();
+		var loadedFiles = new HashSet<string>(StringComparer.Ordinal);
 		#endregion
 		var erbFiles = Config.GetFiles(erbDir, "*.ERB");
 		List<string> isOnlyEvent = [];
