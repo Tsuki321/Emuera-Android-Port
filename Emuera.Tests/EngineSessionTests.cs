@@ -34,43 +34,19 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
             using var console = new EmueraConsole(new TestHost());
             var stopwatch = Stopwatch.StartNew();
             console.Initialize();
-            if (console.IsError)
-            {
-                var output = Output(console);
-                var engineFrames = Regex.Matches(output,
-                    @"(?m)^\s*at ((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.<>]+)")
-                    .Select(match => match.Groups[1].Value);
-                var exceptionTypes = Regex.Matches(output,
-                    @"(?m)^((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.]+Exception):")
-                    .Select(match => match.Groups[1].Value);
-                var warningSites = console.DisplayLineList.SelectMany(line => line.Buttons)
-                    .Select(button => button.ErrPos).Where(position => position != null)
-                    .Select(position => $"{Path.GetExtension(position.Filename)}:{position.LineNo}").Distinct();
-                var diagnosticKeys = new[] { typeof(EvilMask.Emuera.Lang.Error), typeof(EvilMask.Emuera.Lang.SystemLine) }
-                    .SelectMany(type => type.GetProperties())
-                    .Where(property => property.GetValue(null) is EvilMask.Emuera.Lang.TranslatableString template &&
-                        template.Text.Length > 8 && Regex.IsMatch(output, string.Join(".{0,250}?",
-                            Regex.Split(template.Text, @"\{\d+\}").Select(Regex.Escape))))
-                    .Select(property => property.Name);
-                var current = GlobalStatic.Process?.getCurrentLine;
-                Assert.Fail($"Title startup failed. Game data loaded: {GlobalStatic.GameBaseData != null}. " +
-                            $"Labels initialized: {GlobalStatic.Process?.LabelDictionary?.Initialized}. " +
-                            $"Current instruction: {(current as InstructionLine)?.FunctionCode}, line {current?.Position?.LineNo}. " +
-                            $"Engine errors: {string.Join(", ", exceptionTypes.Concat(engineFrames))}. " +
-                            $"Parser locations: {string.Join(", ", warningSites.TakeLast(20))}. " +
-                            $"Diagnostic keys: {string.Join(", ", diagnosticKeys)}.");
-            }
+            AssertHealthy(console, "Title startup");
             if (console.IsWaitingEnterKey)
                 console.PressEnterKey(false, "", false);
-            Assert.False(console.IsError, "The game failed while dismissing the startup notice.");
+            AssertHealthy(console, "Startup notice");
             Assert.Equal(InputType.IntValue, console.inputReq.InputType);
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             report.WriteLine($"GitGud {revision} reached the title menu in {stopwatch.Elapsed.TotalSeconds:F1} s. " +
+                             $"Managed heap: {GC.GetTotalMemory(false) / (1024 * 1024)} MiB. " +
                              $"Host working set: {process.WorkingSet64 / (1024 * 1024)} MiB. " +
                              $"Host peak working set: {process.PeakWorkingSet64 / (1024 * 1024)} MiB.");
             long request = console.inputReq.ID;
             console.PressEnterKey(false, "0", false);
-            Assert.False(console.IsError, "The game failed after choosing New Game.");
+            AssertHealthy(console, "New Game");
             Assert.True(console.inputReq.ID > request, "New Game did not advance to the next prompt.");
         }
         finally
@@ -78,6 +54,42 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
             GlobalStatic.Reset();
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void AssertHealthy(EmueraConsole console, string stage)
+    {
+        if (!console.IsError) return;
+        var output = Output(console);
+        var engineFrames = Regex.Matches(output,
+            @"(?m)^\s*at ((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.<>]+)")
+            .Select(match => match.Groups[1].Value);
+        var exceptionTypes = Regex.Matches(output,
+            @"(?m)^((?:MinorShift|EvilMask|System|SkiaSharp)\.[\w.]+Exception):")
+            .Select(match => match.Groups[1].Value);
+        var warningSites = console.DisplayLineList.SelectMany(line => line.Buttons)
+            .Select(button => button.ErrPos).Where(position => position != null)
+            .Select(position => ScriptSite(position.Filename, position.LineNo)).Distinct();
+        var diagnosticKeys = new[] { typeof(EvilMask.Emuera.Lang.Error), typeof(EvilMask.Emuera.Lang.SystemLine) }
+            .SelectMany(type => type.GetProperties())
+            .Where(property => property.GetValue(null) is EvilMask.Emuera.Lang.TranslatableString template &&
+                template.Text.Length > 8 && Regex.IsMatch(output, string.Join(".{0,250}?",
+                    Regex.Split(template.Text, @"\{\d+\}").Select(Regex.Escape))))
+            .Select(property => property.Name);
+        var current = GlobalStatic.Process?.getCurrentLine;
+        Assert.Fail($"{stage} failed. Game data loaded: {GlobalStatic.GameBaseData != null}. " +
+                    $"Labels initialized: {GlobalStatic.Process?.LabelDictionary?.Initialized}. " +
+                    $"Current instruction: {(current as InstructionLine)?.FunctionCode}, site {ScriptSite(current?.Position?.Filename, current?.Position?.LineNo)}. " +
+                    $"Engine errors: {string.Join(", ", exceptionTypes.Concat(engineFrames))}. " +
+                    $"Parser locations: {string.Join(", ", warningSites.TakeLast(20))}. " +
+                    $"Diagnostic keys: {string.Join(", ", diagnosticKeys)}.");
+    }
+
+    private static string ScriptSite(string? filename, int? line)
+    {
+        if (string.IsNullOrEmpty(filename)) return "(none)";
+        string name = Path.GetFileName(filename.Replace('\\', '/'));
+        string id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(name)))[..10];
+        return $"{id}{Path.GetExtension(filename)}:{line}";
     }
 
     [Theory]
