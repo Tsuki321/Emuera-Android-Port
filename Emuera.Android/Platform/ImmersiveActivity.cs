@@ -36,7 +36,7 @@ public abstract class ImmersiveActivity : Activity
         {
             var controller = Window?.InsetsController;
             if (controller == null) return;
-            controller.SystemBarsBehavior = WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+            controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
             controller.Hide(WindowInsets.Type.NavigationBars());
             return;
         }
