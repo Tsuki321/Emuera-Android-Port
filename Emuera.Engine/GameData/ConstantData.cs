@@ -624,6 +624,7 @@ internal sealed class ConstantData
 
 	public void LoadData(string csvDir, EmueraConsole console, bool disp)
 	{
+		csvDir = PathHelper.ResolveDirectoryCaseInsensitive(csvDir);
 		output = console;
 		loadVariableSizeData(Path.Combine(csvDir, "VariableSize.CSV"), disp);
 		for (int i = 0; i < countNameCsv; i++)
