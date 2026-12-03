@@ -694,8 +694,8 @@ internal sealed class ConfigData
 	public bool LoadConfig()
 	{
 		JSONConfig.Load();
-		string defaultConfigPath = Program.CsvDir + "_default.config";
-		string fixedConfigPath = Program.CsvDir + "_fixed.config";
+		string defaultConfigPath = PathHelper.FindFileCaseInsensitive(Program.CsvDir + "_default.config");
+		string fixedConfigPath = PathHelper.FindFileCaseInsensitive(Program.CsvDir + "_fixed.config");
 		if (!File.Exists(defaultConfigPath))
 			defaultConfigPath = Program.CsvDir + "default.config";
 		if (!File.Exists(fixedConfigPath))
