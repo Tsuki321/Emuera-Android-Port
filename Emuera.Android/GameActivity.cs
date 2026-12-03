@@ -1,4 +1,6 @@
 using Android.App;
+using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -14,10 +16,12 @@ namespace Emuera.Android;
 /// Activity that runs the ERA game engine. Receives the game root path from MainActivity.
 /// Creates the SkiaSharp surface, registers platform services, and boots the engine on a background thread.
 /// </summary>
-[Activity(Label = "Game", ScreenOrientation = global::Android.Content.PM.ScreenOrientation.Portrait,
-          Theme = "@style/AppTheme.GameActivity")]
-public class GameActivity : Activity
+[Activity(Label = "Game", Theme = "@style/AppTheme.GameActivity", WindowSoftInputMode = SoftInput.AdjustResize,
+          ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
+              ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
+public class GameActivity : ImmersiveActivity
 {
+    private const string ControlsVisiblePreference = "controls_visible";
     private MinorShift.Emuera.Platform.EngineDispatcher? _dispatcher;
     private EmueraConsole? _console;
     private volatile bool _closing;
@@ -76,7 +80,33 @@ public class GameActivity : Activity
             ViewGroup.LayoutParams.WrapContent);
         rootLayout.AddView(inputBar, inputParams);
 
-        SetContentView(rootLayout);
+        var frame = new FrameLayout(this);
+        frame.AddView(rootLayout, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        var showControls = new Button(this) { Text = "Show controls", TextSize = 12 };
+        showControls.SetBackgroundResource(Resource.Drawable.bg_num_btn);
+        frame.AddView(showControls, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
+            GravityFlags.Top | GravityFlags.End));
+
+        var preferences = GetPreferences(FileCreationMode.Private)!;
+        void SetControlsVisible(bool visible)
+        {
+            inputBar.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+            showControls.Visibility = visible ? ViewStates.Gone : ViewStates.Visible;
+            if (!visible) inputBar.DismissKeyboard();
+        }
+        void SaveControlsVisibility(bool visible)
+        {
+            SetControlsVisible(visible);
+            preferences.Edit()!.PutBoolean(ControlsVisiblePreference, visible)!.Apply();
+        }
+
+        SetControlsVisible(preferences.GetBoolean(ControlsVisiblePreference, true));
+        inputBar.HideControlsAction = () => SaveControlsVisibility(false);
+        showControls.Click += (_, _) => SaveControlsVisibility(true);
+        SetImmersiveContentView(frame);
 
         // 4. Boot engine on a background thread
         _dispatcher = new MinorShift.Emuera.Platform.EngineDispatcher();

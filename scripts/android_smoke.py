@@ -34,17 +34,22 @@ def wait_for(probe, description, timeout=60):
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
-def nodes():
+def hierarchy():
     path = "/sdcard/eratw-window.xml"
     result = adb("shell", "uiautomator", "dump", path, check=False)
     if "dumped to" not in result:
-        return []
+        return None
     xml = adb("exec-out", "cat", path)
     start = xml.find("<?xml")
     end = xml.find("</hierarchy>")
     if start == -1 or end == -1:
-        return []
-    return list(ET.fromstring(xml[start:end + len("</hierarchy>")]).iter("node"))
+        return None
+    return ET.fromstring(xml[start:end + len("</hierarchy>")])
+
+
+def nodes():
+    tree = hierarchy()
+    return list(tree.iter("node")) if tree is not None else []
 
 
 def find(label):
@@ -69,7 +74,7 @@ def launch():
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity").strip())
 
 
-def play(timeout=60):
+def play(timeout=60, controls="OK"):
     adb("logcat", "-c")
     tap("Play", timeout)
 
@@ -78,9 +83,45 @@ def play(timeout=60):
         return "Interpreter ready" in log and "Game surface rendered" in log
 
     wait_for(ready, "interpreter startup and first rendered frame", timeout)
-    wait_for(lambda: find("OK"), "game input controls")
+    wait_for(lambda: find(controls), "game input controls")
     if adb("logcat", "-b", "crash", "-d").strip():
         raise RuntimeError("Android crash buffer is not empty after game launch")
+
+
+def navigation_bar_hidden():
+    displays = adb("shell", "dumpsys", "window", "displays")
+    visibility = set(re.findall(r"\btype=navigationBars\b[^\n]*\bvisible=(true|false)\b", displays))
+    return visibility == {"false"}
+
+
+def rotate_to(rotation):
+    adb("shell", "wm", "user-rotation", "lock", str(rotation))
+
+    def rotated():
+        tree = hierarchy()
+        return tree is not None and tree.get("rotation") == str(rotation)
+
+    wait_for(rotated, f"display rotation {rotation}")
+
+
+def check_display_controls():
+    tap("Hide controls")
+    wait_for(lambda: find("Show controls"), "collapsed input bar")
+    assert find("OK") is None, "Input buttons are visible with the controls hidden"
+    wait_for(navigation_bar_hidden, "hidden Android navigation bar")
+
+    rotate_to(1)
+    wait_for(lambda: find("Show controls"), "collapsed input bar in landscape")
+    wait_for(navigation_bar_hidden, "hidden Android navigation bar in landscape")
+    tap("Show controls")
+    wait_for(lambda: find("OK"), "restored input bar in landscape")
+
+    rotate_to(0)
+    wait_for(lambda: find("OK"), "restored input bar in portrait")
+    assert adb("logcat", "-d", "-s", "EraTW:I").count("Interpreter ready") == 1, "Rotation restarted the game"
+    tap("Hide controls")
+    wait_for(lambda: find("Show controls"), "collapsed controls before reopening the app")
+    print("Rotation kept the interpreter running and the Android three-button navigation bar hidden.")
 
 
 def main():
@@ -98,10 +139,13 @@ def main():
         adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
         adb("shell", "svc", "wifi", "disable")
         adb("shell", "svc", "data", "disable")
+        adb("shell", "cmd", "overlay", "enable-exclusive", "--category", "com.android.internal.systemui.navbar.threebutton")
+        adb("shell", "wm", "user-rotation", "lock", "0")
         adb("install", sys.argv[1])
         adb("shell", "mkdir", "-p", "/sdcard/Download")
         adb("push", str(archive), "/sdcard/Download/" + FIXTURE)
         launch()
+        wait_for(navigation_bar_hidden, "hidden Android navigation bar on the launcher")
         tap("Import GitGud ZIP")
 
         def archive_or_drawer():
@@ -115,9 +159,12 @@ def main():
         else:
             click_node(choice)
         play()
+        check_display_controls()
         adb("shell", "am", "force-stop", PACKAGE)
         launch()
-        play()
+        play(controls="Show controls")
+        tap("Show controls")
+        wait_for(lambda: find("OK"), "restored input bar after reopening")
         print("Installed the signed APK, imported the offline fixture, rendered it, and reopened it after force-stop.")
 
     if os.environ.get("ERATW_LIVE_EMULATOR") == "true":

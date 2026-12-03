@@ -1,5 +1,6 @@
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -10,8 +11,10 @@ using OperationCanceledException = System.OperationCanceledException;
 namespace Emuera.Android;
 
 [Activity(Name = "io.github.tsuki321.eratw.MainActivity", Label = "EraTW",
-          MainLauncher = true, Exported = true, Theme = "@style/AppTheme")]
-public sealed class MainActivity : Activity
+          MainLauncher = true, Exported = true, Theme = "@style/AppTheme",
+          ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
+              ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
+public sealed class MainActivity : ImmersiveActivity
 {
     private const int PickZip = 1001;
     private static GameContentStore? store;
@@ -54,7 +57,7 @@ public sealed class MainActivity : Activity
         layout.AddView(import);
         var scroll = new ScrollView(this);
         scroll.AddView(layout);
-        SetContentView(scroll);
+        SetImmersiveContentView(scroll);
         UpdateControls();
     }
 

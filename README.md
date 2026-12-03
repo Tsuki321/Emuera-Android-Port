@@ -11,6 +11,10 @@ based on the Emuera Android port and its EEv56 interpreter. EraTW contains adult
    offline installation, tap **Import GitGud ZIP** and select the original AnonTW ZIP.
 4. Tap **Play** once the installer finishes.
 
+Rotate your device to switch between portrait and landscape during play. Tap
+**Hide** to collapse the input bar and **Show controls** to bring it back.
+Swipe inward from the display edge to temporarily reveal Android's navigation bar.
+
 The APK uses development signing in CI. Game updates use the installed APK and
 preserve its save directory. APK upgrades require the same Android signing key.
 
