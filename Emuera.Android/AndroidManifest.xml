@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.tsuki321.eratw">
-    <application android:label="EraTW" android:theme="@style/AppTheme" />
+    <application android:label="EraTW" android:theme="@style/AppTheme"
+                 android:icon="@mipmap/era_launcher" android:roundIcon="@mipmap/era_launcher" />
     <uses-permission android:name="android.permission.INTERNET" />
 </manifest>

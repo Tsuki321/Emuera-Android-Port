@@ -129,6 +129,7 @@ def main():
     metadata = subprocess.check_output([aapt, "dump", "badging", sys.argv[1]], text=True)
     assert f"package: name='{PACKAGE}'" in metadata, "Unexpected Android package ID"
     assert f"launchable-activity: name='{PACKAGE}.MainActivity'" in metadata, "Missing launcher activity"
+    assert re.search(r"(?m)^application-icon-\d+:'[^']+/era_launcher\.xml'", metadata), "Missing ERA launcher icon"
     with tempfile.TemporaryDirectory() as temp:
         archive = Path(temp) / FIXTURE
         fixture = Path("fixtures/compatibility")
