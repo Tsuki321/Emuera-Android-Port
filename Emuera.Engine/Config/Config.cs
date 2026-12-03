@@ -415,11 +415,14 @@ internal static class Config
 
 	public static List<KeyValuePair<string, string>> GetFiles(string rootdir, string pattern)
 	{
+		rootdir = PathHelper.ResolveDirectoryCaseInsensitive(rootdir);
 		return getFiles(rootdir, rootdir, pattern, !SearchSubdirectory, SortWithFilename);
 	}
 
 	public static List<KeyValuePair<string, string>> GetFiles(string dir, string rootdir, string pattern)
 	{
+		dir = PathHelper.ResolveDirectoryCaseInsensitive(dir);
+		rootdir = PathHelper.ResolveDirectoryCaseInsensitive(rootdir);
 		return getFiles(dir, rootdir, pattern, !SearchSubdirectory, SortWithFilename);
 	}
 
@@ -448,7 +451,7 @@ internal static class Config
 			if (Path.GetExtension(filepaths[i]).Length <= 4)//".erb"や".csv"であること。放置すると".erb*"等を拾う。
 				retList.Add(new KeyValuePair<string, string>(Path.Combine(RelativePath, Path.GetFileName(filepaths[i])), filepaths[i]));
 
-		if (!toponly)
+		if (!toponly && Directory.Exists(dir))
 		{//サブフォルダ内の検索
 			string[] dirList = Directory.GetDirectories(dir, "*", SearchOption.TopDirectoryOnly);
 			if (dirList.Length > 0)

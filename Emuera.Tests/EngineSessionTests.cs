@@ -83,7 +83,8 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
         Directory.CreateDirectory(Path.Combine(root, "CSV"));
         Directory.CreateDirectory(Path.Combine(root, "ERB"));
         File.WriteAllText(Path.Combine(root, "CSV", "_default.config"), "Max history log lines:650\n", Encoding.UTF8);
-        File.WriteAllText(Path.Combine(root, "CSV", "_fixed.config"), "Max history log lines:700\n", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(root, "CSV", "_fixed.config"),
+            "Max history log lines:700\nSearch subfolders:YES\n", Encoding.UTF8);
         foreach (string file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures"), "*", SearchOption.AllDirectories))
         {
             string destination = Path.Combine(root, Path.GetRelativePath(Path.Combine(AppContext.BaseDirectory, "Fixtures"), file));
@@ -106,6 +107,7 @@ public class EngineSessionTests(Xunit.Abstractions.ITestOutputHelper report)
             {
                 ConfigData.Instance.LoadConfig();
                 Assert.Equal(700, Config.MaxLog);
+                Assert.True(Config.SearchSubdirectory);
                 ConfigData.Instance.GetConfigItem(ConfigCode.SystemSaveInBinary).SetValue(binarySave);
                 Config.SetConfig(ConfigData.Instance);
                 console = new EmueraConsole(host) { Dispatcher = dispatcher };
