@@ -145,8 +145,12 @@ def main():
         adb("shell", "mkdir", "-p", "/sdcard/Download")
         adb("push", str(archive), "/sdcard/Download/" + FIXTURE)
         launch()
+        import_label = "Import GitGud ZIP"
+        prompt_or_import = wait_for(lambda: find("Got it") or find(import_label), "fullscreen hint or launcher")
+        if prompt_or_import.get("text", "").casefold() == "got it":
+            click_node(prompt_or_import)
         wait_for(navigation_bar_hidden, "hidden Android navigation bar on the launcher")
-        tap("Import GitGud ZIP")
+        tap(import_label)
 
         def archive_or_drawer():
             return find(FIXTURE) or find("Show roots")
