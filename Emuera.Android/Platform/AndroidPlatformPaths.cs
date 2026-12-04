@@ -5,14 +5,14 @@ namespace Emuera.Android.Platform;
 
 /// <summary>
 /// Android implementation of IPlatformPaths.
-/// Stores game root in a caller-supplied URI path and uses internal app storage for saves/config.
+/// Stores saves and configuration independently of the installed content revision.
 /// </summary>
 public class AndroidPlatformPaths(Context context, string gameRootDirectory) : IPlatformPaths
 {
     public string GameRootDirectory { get; } = gameRootDirectory;
 
     public string SaveDirectory { get; } =
-        Path.Combine(context.FilesDir!.AbsolutePath, "saves");
+        Path.Combine(context.FilesDir!.AbsolutePath, "sav");
 
     public string ConfigFilePath { get; } =
         Path.Combine(context.FilesDir!.AbsolutePath, "emuera.config");

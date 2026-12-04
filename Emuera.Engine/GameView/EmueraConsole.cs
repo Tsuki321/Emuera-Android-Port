@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -84,13 +84,21 @@ internal sealed partial class EmueraConsole : IDisposable
 		printBuffer = new PrintStringBuffer(this);
 
 		timer = new System.Timers.Timer(10);
-		timer.AutoReset = false;
-		timer.Elapsed += (s, e) => tickTimer(s, e);
+		timer.AutoReset = true;
+		timer.Elapsed += (s, e) =>
+		{
+			if (Interlocked.Exchange(ref timerTickPending, 1) != 0) return;
+			Dispatch(() => { try { tickTimer(s, e); } finally { Volatile.Write(ref timerTickPending, 0); } });
+		};
 		CBG_Clear();//文字列描画用ダミー追加
 
 		redrawTimer = new System.Timers.Timer(10);
-		redrawTimer.AutoReset = false;//TODO:1824アニメ用再描画タイマー有効化関数の追加
-		redrawTimer.Elapsed += (s, e) => tickRedrawTimer(s, e);
+		redrawTimer.AutoReset = true;
+		redrawTimer.Elapsed += (s, e) =>
+		{
+			if (Interlocked.Exchange(ref redrawTickPending, 1) != 0) return;
+			Dispatch(() => { try { tickRedrawTimer(s, e); } finally { Volatile.Write(ref redrawTickPending, 0); } });
+		};
 	}
 	#region 1823 cbg関連
 	private readonly List<ClientBackGroundImage> cbgList = new List<ClientBackGroundImage>();
@@ -285,6 +293,7 @@ internal sealed partial class EmueraConsole : IDisposable
 	{
 		get
 		{
+			if (quitRequested) return false;
 			if (state == ConsoleState.Initializing)
 				return true;
 			return (state == ConsoleState.Running || runningERBfromMemory);
@@ -404,7 +413,7 @@ internal sealed partial class EmueraConsole : IDisposable
 	{
 		GlobalStatic.Console = this;
 		GlobalStatic.ConsoleHost = window;
-		emuera = new GameProc.Process(this, Program.AnalysisMode);
+		emuera = new GameProc.Process(this);
 		GlobalStatic.Process = emuera;
 		if (Program.DebugMode && Config.DebugShowWindow)
 		{
@@ -412,7 +421,7 @@ internal sealed partial class EmueraConsole : IDisposable
 			// window.Focus() - no-op in cross-platform host
 		}
 		ClearDisplay();
-		if (!emuera.Initialize())
+		if (!emuera.Initialize(null).GetAwaiter().GetResult())
 		{
 			state = ConsoleState.Error;
 			OutputLog(null);
@@ -425,7 +434,8 @@ internal sealed partial class EmueraConsole : IDisposable
 	}
 
 
-	public void Quit() { state = ConsoleState.Quit; }
+	private volatile bool quitRequested;
+	public void Quit() { quitRequested = true; state = ConsoleState.Quit; timer.Stop(); redrawTimer.Stop(); }
 	#region EE_FORCE_QUIT系
 	public void ForceQuit()
 	{
@@ -589,11 +599,13 @@ internal sealed partial class EmueraConsole : IDisposable
 		#endregion
 		state = ConsoleState.WaitInput;
 		inputReq = req;
+		window?.BeginWaitInput(req.InputType == InputType.StrValue || req.InputType == InputType.StrButton);
 		if (req.Timelimit > 0)
 		{
 			// update_lastinput() removed — no platform equivalent needed
 			presetTimer();
-			//				setTimer();
+			need_settimer = false;
+			setTimer();
 		}
 		//updateMousePosition();
 		//Point point = window.MainPicBox.PointToClient(Control.MousePosition);
@@ -685,6 +697,8 @@ internal sealed partial class EmueraConsole : IDisposable
 
 
 	System.Timers.Timer timer = null;
+	private int timerTickPending;
+	private int redrawTickPending;
 	Int64 timerID = -1;
 	Int64 timer_startTime;//現在のタイマーを開始した時のミリ秒数（WinmmTimer.TickCount基準）
 	Int64 timer_nextDisplayTime;//TINPUT系で次に残り時間を表示する時のTickCountミリ秒数
@@ -949,7 +963,7 @@ internal sealed partial class EmueraConsole : IDisposable
 					{
 						foreach (ConsoleButtonString button in line.Buttons)
 						{
-							if (button.Generation == lastButtonGeneration && (button.Input.ToString() == str || button.Inputs == str))
+							if (button.Generation == lastButtonGeneration && ((button.IsInteger && button.Input.ToString() == str) || button.Inputs == str))
 							{
 								emuera.InputString(str);
 								goto loopendstr;
@@ -1533,7 +1547,7 @@ internal sealed partial class EmueraConsole : IDisposable
 	}
 
 	#region EM_私家版_描画拡張
-	Dictionary<int, List<AConsoleDisplayPart>> escapedParts;
+	Dictionary<int, List<AConsoleDisplayPart>> escapedParts = new();
 	#endregion
 	#region EE_BINPUT
 	public Dictionary<int, List<AConsoleDisplayPart>> EscapedParts { get { return escapedParts; } }
@@ -2468,7 +2482,7 @@ internal sealed partial class EmueraConsole : IDisposable
 		state = ConsoleState.Initializing;
 		PrintSingleLine(trsl.ReloadingErb.Text, true);
 		force_temporary = true;
-		emuera.ReloadErb();
+		emuera.ReloadErb().GetAwaiter().GetResult();
 		force_temporary = false;
 		PrintSingleLine(trsl.ReloadCompleted.Text, true);
 		RefreshStrings(true);
@@ -2519,7 +2533,7 @@ internal sealed partial class EmueraConsole : IDisposable
 		state = ConsoleState.Initializing;
 		PrintSingleLine(trsl.ReloadingErb.Text, true);
 		force_temporary = true;
-		emuera.ReloadPartialErb(path);
+		emuera.ReloadPartialErb(path).GetAwaiter().GetResult();
 		force_temporary = false;
 		PrintSingleLine(trsl.ReloadCompleted.Text, true);
 		RefreshStrings(true);
@@ -2565,7 +2579,7 @@ internal sealed partial class EmueraConsole : IDisposable
 		state = ConsoleState.Initializing;
 		PrintSingleLine(trsl.ReloadingErb.Text, true);
 		force_temporary = true;
-		emuera.ReloadPartialErb(paths);
+		emuera.ReloadPartialErb(paths).GetAwaiter().GetResult();
 		force_temporary = false;
 		PrintSingleLine(trsl.ReloadCompleted.Text, true);
 		RefreshStrings(true);
@@ -2618,10 +2632,10 @@ internal sealed partial class EmueraConsole : IDisposable
 
 	public void Dispose()
 	{
-		if (timer != null)
-			timer.Dispose();
-		//timer = null;
-		//stringMeasure.Dispose();
+		quitRequested = true;
+		timer?.Dispose();
+		redrawTimer?.Dispose();
+		stringMeasure.Dispose();
 	}
 }
 

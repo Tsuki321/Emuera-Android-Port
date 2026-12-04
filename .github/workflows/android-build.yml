@@ -1,10 +1,17 @@
 name: Android Build
 
 on:
+  workflow_dispatch:
+    inputs:
+      gitgud_smoke:
+        description: Download the live GitGud revision and verify the game reaches its title screen
+        type: boolean
+        default: true
   push:
-    branches: [ main, dev ]
-  pull_request:
-    branches: [ main ]
+    branches: [ android/eratw ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -15,7 +22,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Install Android workload
         run: dotnet workload install android
@@ -27,7 +34,7 @@ jobs:
         run: dotnet build Emuera.Engine/Emuera.Engine.csproj --no-restore
 
       - name: Run unit tests
-        run: dotnet test Emuera.Tests/Emuera.Tests.csproj --logger trx --results-directory TestResults
+        run: dotnet test Emuera.Tests/Emuera.Tests.csproj --filter 'Category!=GitGud' --logger trx --results-directory TestResults
 
       - name: Upload test results
         if: always()
@@ -45,5 +52,45 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: emuera-android
-          path: Emuera.Android/bin/Release/net9.0-android/*.apk
+          name: eratw-android
+          path: Emuera.Android/bin/Release/net10.0-android/*-Signed.apk
+          if-no-files-found: error
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      ERATW_LIVE_EMULATOR: ${{ inputs.gitgud_smoke }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: eratw-android
+          path: apk
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch EraTW and play the test fixture
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          script: python3 scripts/android_smoke.py apk/*-Signed.apk
+
+  gitgud-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.gitgud_smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install the current GitGud snapshot and start the interpreter
+        run: dotnet test Emuera.Tests/Emuera.Tests.csproj -c Release --filter 'Category=GitGud' --logger 'console;verbosity=detailed'

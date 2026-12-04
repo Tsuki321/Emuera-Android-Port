@@ -25,6 +25,7 @@ public class InputBarView : LinearLayout
     /// return the new active state so the button can update its visual.
     /// </summary>
     public Func<bool>? ToggleRightClickModeFunc { get; set; }
+    internal Action? HideControlsAction { get; set; }
 
     public InputBarView(Context context) : base(context)
     {
@@ -79,6 +80,14 @@ public class InputBarView : LinearLayout
             DpToPx(context, 44));
         rClickParams.MarginStart = DpToPx(context, 6);
         textRow.AddView(_rightClickBtn, rClickParams);
+
+        var hideControls = new Button(context) { Text = "Hide", ContentDescription = "Hide controls", TextSize = 12 };
+        hideControls.SetTextColor(Color.White);
+        hideControls.SetBackgroundResource(Resource.Drawable.bg_num_btn);
+        var hideParams = new LayoutParams(LayoutParams.WrapContent, DpToPx(context, 44));
+        hideParams.MarginStart = DpToPx(context, 6);
+        textRow.AddView(hideControls, hideParams);
+        hideControls.Click += (_, _) => HideControlsAction?.Invoke();
 
         AddView(textRow, new LayoutParams(LayoutParams.MatchParent, LayoutParams.WrapContent));
 
@@ -151,10 +160,21 @@ public class InputBarView : LinearLayout
     {
         _editText.Post(() =>
         {
+            if (!IsShown) return;
             _editText.RequestFocus();
             var imm = (InputMethodManager?)Context?.GetSystemService(global::Android.Content.Context.InputMethodService);
             imm?.ShowSoftInput(_editText, ShowFlags.Implicit);
         });
+    }
+
+    internal void DismissKeyboard()
+    {
+        if (_editText.WindowToken is { } token)
+        {
+            var input = (InputMethodManager?)Context?.GetSystemService(global::Android.Content.Context.InputMethodService);
+            input?.HideSoftInputFromWindow(token, HideSoftInputFlags.None);
+        }
+        _editText.ClearFocus();
     }
 
     /// <summary>Submit the text currently in the EditText.</summary>
@@ -168,7 +188,7 @@ public class InputBarView : LinearLayout
     /// <summary>Submit an input string directly to the engine console.</summary>
     private void SubmitInput(string value)
     {
-        _console?.PressEnterKey(false, value, false);
+        _console?.Dispatch(() => _console.PressEnterKey(false, value, false));
     }
 
     private static int DpToPx(Context ctx, float dp) =>

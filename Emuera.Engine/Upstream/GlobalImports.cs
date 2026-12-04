@@ -1,0 +1,15 @@
+global using MinorShift.Emuera;
+global using MinorShift.Emuera.GameData;
+global using MinorShift.Emuera.GameData.Expression;
+global using MinorShift.Emuera.GameData.Variable;
+global using MinorShift.Emuera.GameProc;
+global using MinorShift.Emuera.GameProc.Function;
+global using MinorShift.Emuera.GameView;
+global using MinorShift.Emuera.Sub;
+global using MinorShift._Library;
+global using System.Runtime.CompilerServices;
+global using System.Data;
+global using System.Text;
+global using MinorShift.Emuera.GameProc.PluginSystem;
+global using DataTable = System.Data.DataTable;
+global using MixedNum = EvilMask.Emuera.Utils.MixedNum;

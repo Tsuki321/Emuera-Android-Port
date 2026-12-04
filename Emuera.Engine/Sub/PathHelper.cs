@@ -13,7 +13,7 @@ internal static class PathHelper
 {
 	// Cache the platform check so we don't call RuntimeInformation on every access.
 	private static readonly bool _isCaseSensitive =
-		RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
+		OperatingSystem.IsAndroid() || RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
 		RuntimeInformation.IsOSPlatform(OSPlatform.FreeBSD);
 
 	/// <summary>
@@ -72,6 +72,7 @@ internal static class PathHelper
 	{
 		if (string.IsNullOrEmpty(path))
 			return path;
+		path = path.Replace('\\', Path.DirectorySeparatorChar);
 		if (File.Exists(path))
 			return path;
 		if (!_isCaseSensitive)
@@ -126,15 +127,6 @@ internal static class PathHelper
 	/// </summary>
 	private static bool MatchesGlob(string fileNameLower, string patternLower)
 	{
-		int starIdx = patternLower.IndexOf('*');
-		if (starIdx < 0)
-			return fileNameLower == patternLower;
-
-		ReadOnlySpan<char> prefix = patternLower.AsSpan(0, starIdx);
-		ReadOnlySpan<char> suffix = patternLower.AsSpan(starIdx + 1);
-		ReadOnlySpan<char> name   = fileNameLower.AsSpan();
-		return name.StartsWith(prefix, StringComparison.Ordinal)
-			&& name.EndsWith(suffix, StringComparison.Ordinal)
-			&& name.Length >= prefix.Length + suffix.Length;
+		return System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(patternLower, fileNameLower, ignoreCase: true);
 	}
 }

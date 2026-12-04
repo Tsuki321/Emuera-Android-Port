@@ -2,325 +2,159 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
-using Android.Provider;
-using Android.Views.Animations;
+using Android.Views;
 using Android.Widget;
 using Emuera.Android.Platform;
+using EraTW.Content;
+using OperationCanceledException = System.OperationCanceledException;
 
 namespace Emuera.Android;
 
-[Activity(Label = "Emuera", MainLauncher = true, Theme = "@style/AppTheme")]
-public class MainActivity : Activity
+[Activity(Name = "io.github.tsuki321.eratw.MainActivity", Label = "EraTW",
+          MainLauncher = true, Exported = true, Theme = "@style/AppTheme",
+          ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
+              ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
+public sealed class MainActivity : ImmersiveActivity
 {
-    private const int RequestPickFolder = 1001;
-    private const int RequestManageStorage = 1002;
-    private const int RequestReadStorage = 1003;
-
-    // SharedPreferences key for recent game paths
-    private const string PrefFile   = "emuera_prefs";
-    private const string PrefRecent = "recent_games";
-    private const int MaxRecent = 5;
+    private const int PickZip = 1001;
+    private static GameContentStore? store;
+    private static long? lastAutomaticCheck;
+    private readonly CancellationTokenSource lifetime = new();
+    private bool busy;
+    private TextView status = null!;
+    private Button play = null!;
+    private Button update = null!;
+    private Button import = null!;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
-
         CrashLogger.Initialize(this);
+        store ??= new GameContentStore(Path.Combine(NoBackupFilesDir!.AbsolutePath, "content"));
 
-        SetContentView(Resource.Layout.activity_main);
-
-        FindViewById<Button>(Resource.Id.btn_pick_game)!.Click += (_, _) => PickFolder();
-
-        LoadRecentGames();
-        StartEntryAnimations();
-
-        // Request storage permissions appropriate to the Android version.
-        // Android 8-10: runtime READ_EXTERNAL_STORAGE
-        EnsureReadExternalStoragePermission();
-        // Android 11+: all-files access via MANAGE_EXTERNAL_STORAGE
-        EnsureManageExternalStoragePermission();
+        int padding = (int)(24 * Resources!.DisplayMetrics!.Density);
+        var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        layout.SetPadding(padding, padding, padding, padding);
+        layout.AddView(new TextView(this) { Text = "EraTW", TextSize = 32 });
+        layout.AddView(new TextView(this) { Text = "AnonTW English Modding. Contains adult content." });
+        status = new TextView(this) { TextSize = 16 };
+        status.SetPadding(0, padding, 0, padding);
+        layout.AddView(status);
+        play = new Button(this) { Text = "Play" };
+        play.Click += (_, _) => LaunchGame();
+        layout.AddView(play);
+        update = new Button(this) { Text = "Check GitGud now" };
+        update.Click += async (_, _) => await CheckForUpdate();
+        layout.AddView(update);
+        import = new Button(this) { Text = "Import GitGud ZIP" };
+        import.Click += (_, _) =>
+        {
+            var picker = new Intent(Intent.ActionOpenDocument);
+            picker.AddCategory(Intent.CategoryOpenable);
+            picker.SetType("application/zip");
+            StartActivityForResult(picker, PickZip);
+        };
+        layout.AddView(import);
+        var scroll = new ScrollView(this);
+        scroll.AddView(layout);
+        SetImmersiveContentView(scroll);
+        UpdateControls();
     }
 
-    // ── Entry animations ─────────────────────────────────────────────────────
-
-    private void StartEntryAnimations()
+    protected override void OnResume()
     {
-        var fadeIn      = AnimationUtils.LoadAnimation(this, Resource.Animation.fade_in)!;
-        var slideUp     = AnimationUtils.LoadAnimation(this, Resource.Animation.slide_up_fade_in)!;
-        var pulse       = AnimationUtils.LoadAnimation(this, Resource.Animation.pulse)!;
-
-        var iconContainer = FindViewById(Resource.Id.icon_container)!;
-        var tvTitle       = FindViewById(Resource.Id.tv_title)!;
-        var tvSubtitle    = FindViewById(Resource.Id.tv_subtitle)!;
-        var btnPick       = FindViewById(Resource.Id.btn_pick_game)!;
-        var cardInfo      = FindViewById(Resource.Id.card_info)!;
-        var sectionRecent = FindViewById(Resource.Id.section_recent)!;
-
-        // Icon fades in immediately with a pulse glow
-        iconContainer.Alpha = 1f;
-        FindViewById(Resource.Id.icon_ring)!.StartAnimation(pulse);
-
-        // Title fades in after 150 ms
-        PostDelayed(tvTitle, fadeIn, 150);
-
-        // Subtitle fades in after 300 ms
-        PostDelayed(tvSubtitle, fadeIn, 300);
-
-        // Button slides up after 450 ms
-        PostDelayed(btnPick, slideUp, 450);
-
-        // Info card slides up after 600 ms
-        PostDelayed(cardInfo, slideUp, 600);
-
-        // Recent section slides up after 750 ms
-        PostDelayed(sectionRecent, slideUp, 750);
+        base.OnResume();
+        long now = SystemClock.ElapsedRealtime();
+        if (busy || store!.Installed == null ||
+            (lastAutomaticCheck is long previous && now - previous < 60_000))
+            return;
+        lastAutomaticCheck = now;
+        _ = CheckForUpdate();
     }
 
-    /// Start an animation on <paramref name="view"/> after <paramref name="delayMs"/> ms,
-    /// and make the view visible when it begins.
-    private static void PostDelayed(global::Android.Views.View view,
-                                    Animation anim, long delayMs)
+    private async Task CheckForUpdate() => await RunOperation("Checking GitGud…", async token =>
     {
-        anim.StartOffset = delayMs;
-        anim.AnimationStart += (_, _) => view.Alpha = 1f;
-        view.StartAnimation(anim);
-    }
-
-    // ── Storage permission (Android 8-10) ────────────────────────────────────
-
-#pragma warning disable CA1416 // API-level guards are checked manually via Build.VERSION.SdkInt
-    private void EnsureReadExternalStoragePermission()
-    {
-        // Only needed on API 26-29; API 30+ uses MANAGE_EXTERNAL_STORAGE instead.
-        if (Build.VERSION.SdkInt < BuildVersionCodes.O ||
-            Build.VERSION.SdkInt >= BuildVersionCodes.R) return;
-
-        if (CheckSelfPermission(global::Android.Manifest.Permission.ReadExternalStorage)
-                == Permission.Granted) return;
-
-        new AlertDialog.Builder(this)!
-            .SetTitle("File Access Required")!
-            .SetMessage("Emuera needs access to external storage to read game folders. " +
-                        "Please grant the storage permission on the next screen.")!
-            .SetPositiveButton("Grant Permission", (_, _) =>
-            {
-                RequestPermissions(
-                    new[] { global::Android.Manifest.Permission.ReadExternalStorage },
-                    RequestReadStorage);
-            })!
-            .SetNegativeButton("Skip", (global::Android.Content.IDialogInterfaceOnClickListener?)null)!
-            .Show();
-    }
-
-    public override void OnRequestPermissionsResult(
-        int requestCode, string[] permissions, Permission[] grantResults)
-    {
-        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
-        // Nothing extra to do; the user can still pick a folder via the document picker.
-    }
-#pragma warning restore CA1416
-
-    // ── All-files permission (Android 11+) ───────────────────────────────────
-
-#pragma warning disable CA1416 // API-level guards are checked manually via Build.VERSION.SdkInt
-    private void EnsureManageExternalStoragePermission()
-    {
-        if (Build.VERSION.SdkInt < BuildVersionCodes.R) return;
-        if (global::Android.OS.Environment.IsExternalStorageManager) return;
-
-        // Explain and redirect the user to the system settings screen.
-        new AlertDialog.Builder(this)!
-            .SetTitle("File Access Required")!
-            .SetMessage("Emuera needs access to all files on your device so it can read game folders from external storage. " +
-                        "Please grant \"All files access\" on the next screen.")!
-            .SetPositiveButton("Open Settings", (_, _) =>
-            {
-                try
-                {
-                    var intent = new Intent(global::Android.Provider.Settings.ActionManageAppAllFilesAccessPermission);
-                    intent.SetData(global::Android.Net.Uri.Parse($"package:{PackageName}"));
-                    StartActivityForResult(intent, RequestManageStorage);
-                }
-                catch
-                {
-                    // Fallback: open the general all-files-access list
-                    StartActivityForResult(
-                        new Intent(global::Android.Provider.Settings.ActionManageAllFilesAccessPermission),
-                        RequestManageStorage);
-                }
-            })!
-            .SetNegativeButton("Skip", (global::Android.Content.IDialogInterfaceOnClickListener?)null)!
-            .Show();
-    }
-#pragma warning restore CA1416
-
-    // ── Folder picker ────────────────────────────────────────────────────────
-
-    private void PickFolder()
-    {
-        var intent = new Intent(Intent.ActionOpenDocumentTree);
-        StartActivityForResult(intent, RequestPickFolder);
-    }
+        string head = await GitGud.GetHeadAsync(token);
+        if (store!.Installed?.Revision == head)
+            return;
+        status.Text = "Downloading game files from GitGud…";
+        var progress = DownloadProgress("Downloading");
+        await Task.Run(() => GitGud.InstallAsync(store, head, progress, token), token);
+    });
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
-        if (requestCode == RequestPickFolder && resultCode == Result.Ok && data?.Data != null)
+        if (requestCode != PickZip || resultCode != Result.Ok || data?.Data is not { } uri)
+            return;
+        _ = RunOperation("Reading ZIP…", async token =>
         {
-            ContentResolver!.TakePersistableUriPermission(
-                data.Data,
-                ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
-
-            string path = ResolveUriToPath(data.Data);
-
-            AddRecentGame(path);
-
-            var gameIntent = new Intent(this, typeof(GameActivity));
-            gameIntent.PutExtra("GAME_ROOT", path);
-            StartActivity(gameIntent);
-        }
-    }
-
-    // ── Recent games ─────────────────────────────────────────────────────────
-
-    private void LoadRecentGames()
-    {
-        var prefs   = GetSharedPreferences(PrefFile, FileCreationMode.Private)!;
-        string raw  = prefs.GetString(PrefRecent, "") ?? "";
-        var paths   = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-        var listView = FindViewById<ListView>(Resource.Id.list_recent_games)!;
-        var adapter  = new RecentGamesAdapter(this, paths);
-        listView.Adapter = adapter;
-
-        listView.ItemClick += (_, e) =>
-        {
-            string path = paths[e.Position];
-            var gameIntent = new Intent(this, typeof(GameActivity));
-            gameIntent.PutExtra("GAME_ROOT", path);
-            StartActivity(gameIntent);
-        };
-
-        // Hide the whole recent section if there are no recent games
-        var section = FindViewById(Resource.Id.section_recent)!;
-        if (paths.Length == 0)
-            section.Visibility = global::Android.Views.ViewStates.Gone;
-    }
-
-    private void AddRecentGame(string path)
-    {
-        var prefs  = GetSharedPreferences(PrefFile, FileCreationMode.Private)!;
-        string raw = prefs.GetString(PrefRecent, "") ?? "";
-
-        var list = new System.Collections.Generic.List<string>(
-            raw.Split('\n', StringSplitOptions.RemoveEmptyEntries));
-
-        list.Remove(path);        // deduplicate
-        list.Insert(0, path);     // most-recent first
-        if (list.Count > MaxRecent)
-            list.RemoveRange(MaxRecent, list.Count - MaxRecent);
-
-        prefs.Edit()!
-             .PutString(PrefRecent, string.Join('\n', list))!
-             .Apply();
-    }
-
-    // ── URI → path helper ────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Converts an <c>ACTION_OPEN_DOCUMENT_TREE</c> URI to a real file-system path that
-    /// <c>System.IO</c> can use.  Handles the standard document-ID formats:
-    /// <list type="bullet">
-    ///   <item><c>primary:{relative}</c>  → <c>/storage/emulated/0/{relative}</c></item>
-    ///   <item><c>{uuid}:{relative}</c>   → <c>/storage/{uuid}/{relative}</c> (SD cards)</item>
-    /// </list>
-    /// Falls back to the raw URI path when the format is unrecognised.
-    /// </summary>
-#pragma warning disable CA1416 // API-level guards are checked manually via Build.VERSION.SdkInt
-    private string ResolveUriToPath(global::Android.Net.Uri uri)
-    {
-        string? docId = DocumentsContract.GetTreeDocumentId(uri);
-        if (!string.IsNullOrEmpty(docId))
-        {
-            int colon = docId.IndexOf(':');
-            if (colon > 0)
+            var progress = DownloadProgress("Reading");
+            await Task.Run(async () =>
             {
-                string volume       = docId[..colon];
-                string relativePath = docId[(colon + 1)..];
-
-                if (volume.Equals("primary", StringComparison.OrdinalIgnoreCase))
-                    return $"/storage/emulated/0/{relativePath}";
-
-                // External SD card or other named volumes (e.g. "1234-5678", "msd", "sdcard").
-                // Try to resolve via StorageManager on API 24+; fall back to /storage/{volume}.
-                if (Build.VERSION.SdkInt >= BuildVersionCodes.N
-                    && GetSystemService(global::Android.Content.Context.StorageService)
-                        is global::Android.OS.Storage.StorageManager sm)
-                {
-                    foreach (var vol in sm.StorageVolumes)
-                    {
-                        // Match by UUID (external SD cards) or by the description-based id.
-                        bool matches = vol.Uuid?.Equals(volume, StringComparison.OrdinalIgnoreCase) == true;
-                        if (!matches && Build.VERSION.SdkInt >= BuildVersionCodes.R)
-                        {
-                            // StorageVolume.Directory is only available on API 30+
-                            var dir = vol.Directory?.Name;
-                            matches = dir?.Equals(volume, StringComparison.OrdinalIgnoreCase) == true;
-                        }
-
-                        if (matches)
-                        {
-                            // StorageVolume.Directory is only available on API 30+
-                            if (Build.VERSION.SdkInt >= BuildVersionCodes.R && vol.Directory != null)
-                                return Path.Combine(vol.Directory.AbsolutePath, relativePath);
-                            // On API 24-29, construct the path from UUID. Android mounts SD cards at
-                            // /storage/{UUID} by convention; custom ROMs may differ but this is standard.
-                            if (vol.Uuid != null)
-                                return $"/storage/{vol.Uuid}/{relativePath}";
-                        }
-                    }
-                }
-
-                // Generic /storage/{volume}/{relative} — works for UUID-style SD cards.
-                return $"/storage/{volume}/{relativePath}";
-            }
-        }
-        return uri.Path ?? uri.ToString()!;
+                using var input = ContentResolver!.OpenInputStream(uri) ??
+                    throw new IOException("Android could not open the ZIP.");
+                await store!.InstallAsync(input, null, progress, token);
+            }, token);
+        });
     }
-#pragma warning restore CA1416
 
-    // ── Adapter ──────────────────────────────────────────────────────────────
-
-    private sealed class RecentGamesAdapter : BaseAdapter<string>
+    private async Task RunOperation(string initialStatus, Func<CancellationToken, Task> operation)
     {
-        private readonly Context _ctx;
-        private readonly string[] _paths;
-
-        public RecentGamesAdapter(Context ctx, string[] paths)
+        if (busy) return;
+        busy = true;
+        UpdateControls(initialStatus);
+        string? message = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(20));
+        try { await operation(timeout.Token); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or
+                                   System.Text.Json.JsonException or OperationCanceledException or
+                                   UnauthorizedAccessException or Java.IO.IOException or Java.Lang.SecurityException)
         {
-            _ctx   = ctx;
-            _paths = paths;
+            message = (ex switch
+            {
+                OperationCanceledException => "The install or update timed out.",
+                HttpRequestException => "GitGud is unavailable. Try again or import the ZIP.",
+                InvalidDataException => ex.Message,
+                _ => "Could not read or save the game files. Check available storage and try again."
+            });
         }
-
-        public override int Count => _paths.Length;
-        public override string this[int position] => _paths[position];
-        public override long GetItemId(int position) => position;
-
-        public override global::Android.Views.View GetView(
-            int position, global::Android.Views.View? convertView,
-            global::Android.Views.ViewGroup? parent)
+        finally
         {
-            var inf  = global::Android.Views.LayoutInflater.From(_ctx)!;
-            var view = inf.Inflate(Resource.Layout.list_item_game, parent, false)!;
-
-            string path = _paths[position];
-            string name = System.IO.Path.GetFileName(path.TrimEnd('/')) is { Length: > 0 } n
-                          ? n : path;
-
-            view.FindViewById<TextView>(Resource.Id.tv_game_name)!.Text = name;
-            view.FindViewById<TextView>(Resource.Id.tv_game_path)!.Text = path;
-            return view;
+            busy = false;
+            if (!lifetime.IsCancellationRequested) UpdateControls(message);
         }
+    }
+
+    private IProgress<long> DownloadProgress(string action) => new Progress<long>(bytes =>
+    {
+        if (busy && !lifetime.IsCancellationRequested)
+            status.Text = $"{action} {bytes / (1024 * 1024):N0} MiB…";
+    });
+
+    private void UpdateControls(string? message = null)
+    {
+        var current = store!.Installed;
+        play.Enabled = current != null;
+        update.Text = current == null ? "Download from GitGud" : "Check GitGud now";
+        update.Enabled = !busy;
+        import.Enabled = !busy;
+        string installed = current == null ? "Choose how to install the game." : $"Installed · {current.Revision[..10]}";
+        status.Text = message == null ? installed : $"{message}\n{installed}";
+    }
+
+    private void LaunchGame()
+    {
+        if (store!.OpenForPlay() is not { } game) return;
+        var intent = new Intent(this, typeof(GameActivity));
+        intent.PutExtra("GAME_ROOT", game.Directory);
+        StartActivity(intent);
+    }
+
+    protected override void OnDestroy()
+    {
+        lifetime.Cancel();
+        base.OnDestroy();
     }
 }
-

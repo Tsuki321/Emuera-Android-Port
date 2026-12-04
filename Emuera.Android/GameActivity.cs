@@ -1,4 +1,6 @@
 using Android.App;
+using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -14,12 +16,15 @@ namespace Emuera.Android;
 /// Activity that runs the ERA game engine. Receives the game root path from MainActivity.
 /// Creates the SkiaSharp surface, registers platform services, and boots the engine on a background thread.
 /// </summary>
-[Activity(Label = "Game", ScreenOrientation = global::Android.Content.PM.ScreenOrientation.Portrait,
-          Theme = "@style/AppTheme.GameActivity")]
-public class GameActivity : Activity
+[Activity(Label = "Game", Theme = "@style/AppTheme.GameActivity", WindowSoftInputMode = SoftInput.AdjustResize,
+          ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
+              ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
+public class GameActivity : ImmersiveActivity
 {
-    private Thread? _engineThread;
+    private const string ControlsVisiblePreference = "controls_visible";
+    private MinorShift.Emuera.Platform.EngineDispatcher? _dispatcher;
     private EmueraConsole? _console;
+    private volatile bool _closing;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -41,12 +46,6 @@ public class GameActivity : Activity
         // Register additional encodings (e.g. EUC-JP / code page 20932) which are
         // not available by default on Android/.NET.
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-
-        // 1. Register platform services in GlobalStatic
-        GlobalStatic.Paths    = new AndroidPlatformPaths(this, gameRoot);
-        GlobalStatic.Dialogs  = new AndroidPlatformDialogs(this);
-        GlobalStatic.Sound    = new AndroidPlatformSound();
-        GlobalStatic.Lifecycle = new AndroidLifecycle(this);
 
         // 2. Create the engine console host and surface view.
         //    Surface view is created here; EmueraConsole is created on the engine thread
@@ -81,23 +80,65 @@ public class GameActivity : Activity
             ViewGroup.LayoutParams.WrapContent);
         rootLayout.AddView(inputBar, inputParams);
 
-        SetContentView(rootLayout);
+        var frame = new FrameLayout(this);
+        frame.AddView(rootLayout, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+
+        var showControls = new Button(this) { Text = "Show controls", TextSize = 12 };
+        showControls.SetBackgroundResource(Resource.Drawable.bg_num_btn);
+        frame.AddView(showControls, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
+            GravityFlags.Top | GravityFlags.End));
+
+        var preferences = GetPreferences(FileCreationMode.Private)!;
+        void SetControlsVisible(bool visible)
+        {
+            inputBar.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
+            showControls.Visibility = visible ? ViewStates.Gone : ViewStates.Visible;
+            if (!visible) inputBar.DismissKeyboard();
+        }
+        void SaveControlsVisibility(bool visible)
+        {
+            SetControlsVisible(visible);
+            preferences.Edit()!.PutBoolean(ControlsVisiblePreference, visible)!.Apply();
+        }
+
+        SetControlsVisible(preferences.GetBoolean(ControlsVisiblePreference, true));
+        inputBar.HideControlsAction = () => SaveControlsVisibility(false);
+        showControls.Click += (_, _) => SaveControlsVisibility(true);
+        SetImmersiveContentView(frame);
 
         // 4. Boot engine on a background thread
-        _engineThread = new Thread(() =>
+        _dispatcher = new MinorShift.Emuera.Platform.EngineDispatcher();
+        _dispatcher.UnhandledException += ex =>
+        {
+            CrashLogger.LogException(ex, "Interpreter callback");
+            RunOnUiThread(() => ShowEngineCrashDialog(ex, gameRoot));
+        };
+        _dispatcher.Post(() =>
         {
             try
             {
-                ConfigData.Instance.LoadConfig();
+                if (IsFinishing || IsDestroyed) return;
+                GlobalStatic.Reset();
+                GlobalStatic.Paths = new AndroidPlatformPaths(this, gameRoot);
+                GlobalStatic.Dialogs = new AndroidPlatformDialogs(this);
+                GlobalStatic.Sound = new AndroidPlatformSound();
+                GlobalStatic.Lifecycle = new AndroidLifecycle(this);
+                ConfigData.Instance.LoadConfig(deferScriptArguments: true);
                 // Discover TTF/OTF/TTC files in the game's font/ directory so the
                 // engine can report them as "installed" and SkiaSharp can load them.
                 LoadCustomFonts();
+                if (_closing) return;
                 // Create EmueraConsole after LoadConfig() so that Config.ForeColor and
                 // Config.BackColor are set before the console's field initializers run.
-                _console = new EmueraConsole(host);
+                _console = new EmueraConsole(host) { Dispatcher = _dispatcher };
+                if (_closing) { _console.Dispose(); return; }
                 surfaceView.SetConsole(_console);
                 inputBar.SetConsole(_console);
                 _console.Initialize();
+                if (!_console.IsError)
+                    global::Android.Util.Log.Info("EraTW", "Interpreter ready");
             }
             catch (Exception ex)
             {
@@ -105,9 +146,6 @@ public class GameActivity : Activity
                 RunOnUiThread(() => ShowEngineCrashDialog(ex, gameRoot));
             }
         });
-        _engineThread.IsBackground = true;
-        _engineThread.Name = "EmueraEngine";
-        _engineThread.Start();
     }
 
     /// <summary>
@@ -130,8 +168,16 @@ public class GameActivity : Activity
 
     protected override void OnDestroy()
     {
+        _closing = true;
         _console?.Quit();
-        GlobalStatic.Reset();
+        _dispatcher?.Dispose();
+        var closingConsole = _console;
+        if (_dispatcher != null)
+            _ = _dispatcher.Completion.ContinueWith(_ =>
+            {
+                lock (MinorShift.Emuera.Platform.EngineDispatcher.SessionSyncRoot)
+                    if (ReferenceEquals(GlobalStatic.Console, closingConsole)) GlobalStatic.Reset();
+            });
         base.OnDestroy();
     }
 

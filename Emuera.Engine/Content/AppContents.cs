@@ -1,4 +1,4 @@
-﻿using EvilMask.Emuera;
+using EvilMask.Emuera;
 using MinorShift.Emuera.Sub;
 using System;
 using System.Collections.Generic;
@@ -20,8 +20,6 @@ static class AppContents
 	static Dictionary<int, GraphicsImage> gList;
 	static Dictionary<string, ASprite> resourceImageDictionary = new Dictionary<string, ASprite>();
 
-	// the ConstImages that has been loaded into memory. will free them in every SetBegin(BeginType.SHOP)
-	public static HashSet<ConstImage> tempLoadedConstImages = new HashSet<ConstImage>();
 	public static HashSet<GraphicsImage> tempLoadedGraphicsImages = new HashSet<GraphicsImage>();
 
 
@@ -194,12 +192,7 @@ static class AppContents
 		gList.Clear();
 	}
 	// used for clean ConstImage from memory
-	static public void UnloadTempLoadedConstImageNames()
-	{
-		foreach (ConstImage img in tempLoadedConstImages)
-			img.Dispose();
-		tempLoadedConstImages.Clear();
-	}
+	static public void UnloadTempLoadedConstImageNames() => ConstImage.ClearCache();
 	// used for clean GraphicsImage from memory
 	static public void UnloadTempLoadedGraphicsImageNames()
 	{
@@ -253,43 +246,32 @@ static class AppContents
 			ParserMediator.Warn(string.Format(trerror.MissingSecondArgumentExtension.Text, arg2), sp, 1);
 			return null;
 		}
-		string parentName = dir + arg2;
+		string parentName = dir + arg2.Replace('\\', Path.DirectorySeparatorChar);
 
 
 		//親画像のロードConstImage
 		if (!resourceDic.TryGetValue(parentName, out AContentFile parentContent))
 		{
-			string filepath = parentName;
+			string filepath = PathHelper.FindFileCaseInsensitive(parentName);
 			if (!File.Exists(filepath))
 			{
 				ParserMediator.Warn(string.Format(trerror.NotExistImageFile.Text, arg2), sp, 1);
 				return null;
 			}
-			#region EM_私家版_webp
-			// Bitmap bmp = new Bitmap(filepath);
-			var bmp = Utils.LoadImage(filepath);
-			#endregion
-			if (bmp == null)
+			if (ImgUtils.ReadImageInfo(filepath) is not { } info)
 			{
 				ParserMediator.Warn(string.Format(trerror.FailedLoadFile.Text, arg2), sp, 1);
 				return null;
 			}
-			if (bmp.Width > AbstractImage.MAX_IMAGESIZE || bmp.Height > AbstractImage.MAX_IMAGESIZE)
+			if (info.Width > AbstractImage.MAX_IMAGESIZE || info.Height > AbstractImage.MAX_IMAGESIZE)
 			{
 				//1824-2 すでに8192以上の幅を持つ画像を利用したバリアントが存在してしまっていたため、警告しつつ許容するように変更
 				//	bmp.Dispose();
 				ParserMediator.Warn(string.Format(trerror.TooLargeImageFile.Text, AbstractImage.MAX_IMAGESIZE.ToString(), arg2), sp, 1);
 				//return null;
 			}
-			ConstImage img = new(parentName);
-			img.CreateFrom(bmp, filepath);
-			if (!img.IsCreated)
-			{
-				ParserMediator.Warn(string.Format(trerror.FailedCreateResource.Text, arg2), sp, 1);
-				return null;
-			}
+			ConstImage img = new(filepath, info);
 			resourceDic.Add(parentName, img);
-			img.Dispose();
 			parentContent = img;
 		}
 		if (!(parentContent is ConstImage parentImage) || !parentImage.IsCreated)
@@ -297,7 +279,7 @@ static class AppContents
 			ParserMediator.Warn(string.Format(trerror.SpriteCreateFromFailedResource.Text, arg2), sp, 1);
 			return null;
 		}
-		Rectangle rect = new(new Point(0, 0), new Size(parentImage.Bitmap.Width, parentImage.Bitmap.Height));
+		Rectangle rect = new(new Point(0, 0), new Size(parentImage.Width, parentImage.Height));
 		Size size = rect.Size;
 		Point pos = new();
 		int delay = 1000;

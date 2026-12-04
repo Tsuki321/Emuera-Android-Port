@@ -16,7 +16,7 @@ namespace Emuera.Android.Views;
 /// <summary>
 /// Custom Android View that renders the ERA console display lines using SkiaSharp.
 /// Touch events are translated to button clicks and scroll gestures.
-/// Renders by drawing to an off-screen SKBitmap then blitting to Android Canvas.
+/// Renders Skia content directly into the Android bitmap.
 /// Supports kinetic (fling) scrolling and right-click mode simulation.
 /// </summary>
 public class GameSurfaceView : View
@@ -36,6 +36,13 @@ public class GameSurfaceView : View
     private readonly Java.Lang.Runnable _flingRunnable;
     private float _flingScrollBase = 0f;   // _scrollOffsetY when fling started
 
+    // Pinch zoom is applied to the rendered console while touch coordinates remain in view pixels.
+    private float _zoom = 1f;
+    private readonly ScaleGestureDetector _scaleDetector;
+    private bool _pinchGestureActive;
+    private const float MinZoom = 0.6f;
+    private const float MaxZoom = 2.5f;
+
     // Scroll throttle: limit PostInvalidate rate during continuous scroll to ~60 fps
     private long _lastScrollInvalidateMs = 0L;
     private const long ScrollInvalidateIntervalMs = 16L;
@@ -54,18 +61,15 @@ public class GameSurfaceView : View
     // Gesture detector for long-press copy
     private readonly GestureDetector _gestureDetector;
 
-    // Off-screen SkiaSharp surface
-    private SKBitmap? _skBitmap;
-    private SKCanvas? _skCanvas;
+    [DllImport("libjnigraphics.so")]
+    private static extern int AndroidBitmap_lockPixels(IntPtr env, IntPtr bitmap, out IntPtr pixels);
+
+    [DllImport("libjnigraphics.so")]
+    private static extern int AndroidBitmap_unlockPixels(IntPtr env, IntPtr bitmap);
+
     private global::Android.Graphics.Bitmap? _androidBitmap;
-
-    // Cached pixel buffer to avoid per-frame byte[] allocation when blitting to Android.
-    private byte[]? _pixelBuffer;
-
-    // Dirty flag: set to true whenever the SkiaSharp bitmap needs to be redrawn.
-    // When false, OnDraw skips the expensive DrawConsole + Marshal.Copy pass and
-    // re-blits the already-rendered pixel buffer, saving CPU on static frames.
-    private bool _skBitmapDirty = true;
+    private volatile bool _skBitmapDirty = true;
+    private bool _renderReported;
 
     // Right-click mode: when true, the next tap fires a right-click instead of left-click.
     private bool _rightClickMode = false;
@@ -77,6 +81,7 @@ public class GameSurfaceView : View
     public GameSurfaceView(Context context) : base(context)
     {
         _gestureDetector = new GestureDetector(context, new LongPressListener(this));
+        _scaleDetector = new ScaleGestureDetector(context, new PinchZoomListener(this));
         LongClickable = true;
 
         _overScroller = new OverScroller(context);
@@ -116,61 +121,57 @@ public class GameSurfaceView : View
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
-        // Recreate off-screen bitmap when view size changes
-        _skCanvas?.Dispose();
-        _skBitmap?.Dispose();
-        _androidBitmap?.Recycle();
         _androidBitmap?.Dispose();
-        _pixelBuffer = null;
-        if (w > 0 && h > 0)
-        {
-            // BGRA8888 matches Android's ARGB_8888 byte order on little-endian ARM
-            _skBitmap = new SKBitmap(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
-            _skCanvas = new SKCanvas(_skBitmap);
-            _androidBitmap = global::Android.Graphics.Bitmap.CreateBitmap(w, h, global::Android.Graphics.Bitmap.Config.Argb8888!);
-            // Pre-allocate pixel buffer so OnDraw doesn't allocate per frame.
-            _pixelBuffer = new byte[w * h * 4];
-            // New bitmap always needs a full render.
-            _skBitmapDirty = true;
-        }
+        _androidBitmap = w > 0 && h > 0
+            ? global::Android.Graphics.Bitmap.CreateBitmap(w, h, global::Android.Graphics.Bitmap.Config.Argb8888!)
+            : null;
+        _skBitmapDirty = true;
     }
 
     protected override void OnDraw(global::Android.Graphics.Canvas? canvas)
     {
         base.OnDraw(canvas!);
-        if (canvas == null || _skBitmap == null || _skCanvas == null || _androidBitmap == null) return;
+        if (canvas == null || _androidBitmap == null) return;
 
-        // Only re-render the SkiaSharp bitmap when content or scroll position changed.
-        // Skipping DrawConsole + Marshal.Copy on clean frames saves significant CPU time,
-        // especially in input-wait state where the screen is static.
         if (_skBitmapDirty)
         {
-            _skBitmapDirty = false;
-            _skCanvas.Clear(SKColors.Black);
-            DrawConsole(_skCanvas, Width, Height);
+            object? sync = _console?.Dispatcher?.SyncRoot;
+            bool entered = sync == null || Monitor.TryEnter(sync);
+            if (entered)
+            {
+                try
+                {
+                    DrawIntoBitmap(_androidBitmap);
+                }
+                finally { if (sync != null) Monitor.Exit(sync); }
+            }
+            else PostInvalidateDelayed(16);
 
-            if (_pixelBuffer != null)
-                Marshal.Copy(_skBitmap.GetPixels(), _pixelBuffer, 0, _pixelBuffer.Length);
         }
-
-        // Copy SkiaSharp pixels into the Android Bitmap.
-        // IMPORTANT: Java.Nio.ByteBuffer.Wrap(byte[]) copies the C# array into a separate
-        // Java-managed array at construction time, so the ByteBuffer must be created fresh
-        // each frame from the updated _pixelBuffer — a pre-cached wrapper would always
-        // contain the initial zeros, causing the screen to remain black on every frame.
-        if (_pixelBuffer != null)
-        {
-            using var byteBuffer = Java.Nio.ByteBuffer.Wrap(_pixelBuffer)!;
-            _androidBitmap.CopyPixelsFromBuffer(byteBuffer);
-        }
-        else
-        {
-            // Fallback (should not normally be reached after OnSizeChanged).
-            using var byteBuffer = Java.Nio.ByteBuffer.Wrap(_skBitmap.Bytes)!;
-            _androidBitmap.CopyPixelsFromBuffer(byteBuffer);
-        }
-
         canvas.DrawBitmap(_androidBitmap, 0, 0, null);
+    }
+
+    private void DrawIntoBitmap(global::Android.Graphics.Bitmap bitmap)
+    {
+        var env = global::Android.Runtime.JNIEnv.Handle;
+        if (AndroidBitmap_lockPixels(env, bitmap.Handle, out var pixels) != 0)
+            return;
+        try
+        {
+            var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info, pixels, bitmap.RowBytes);
+            if (surface == null) return;
+            _skBitmapDirty = false;
+            surface.Canvas.Clear(SKColors.Black);
+            DrawConsole(surface.Canvas, bitmap.Width, bitmap.Height);
+            surface.Canvas.Flush();
+            if (!_renderReported && _console?.DisplayLineList.Count > 0)
+            {
+                _renderReported = true;
+                global::Android.Util.Log.Info("EraTW", "Game surface rendered");
+            }
+        }
+        finally { AndroidBitmap_unlockPixels(env, bitmap.Handle); }
     }
 
     private void DrawConsole(SKCanvas canvas, int viewWidth, int viewHeight)
@@ -179,9 +180,18 @@ public class GameSurfaceView : View
 
         if (_console == null) return;
 
+        var background = _console.bgColor;
+        canvas.Clear(new SKColor(background.R, background.G, background.B, background.A));
+
         var lines = _console.DisplayLineList;
         if (lines == null || lines.Count == 0)
             return;
+
+        // Scale around the top-left corner, keeping hit-testing and scroll offsets in view pixels.
+        canvas.Save();
+        canvas.Scale(_zoom);
+        viewWidth = (int)Math.Ceiling(viewWidth / _zoom);
+        viewHeight = (int)Math.Ceiling(viewHeight / _zoom);
 
         // Clip all rendering to the view bounds so content never spills outside.
         canvas.ClipRect(new SKRect(0, 0, viewWidth, viewHeight));
@@ -189,11 +199,10 @@ public class GameSurfaceView : View
         int lineHeight = MinorShift.Emuera.Config.LineHeight;
         IConsoleHost? host = _console.Window;
         int scrollPos = host?.ScrollPosition ?? lines.Count;
-        _totalContentHeight = lines.Count * lineHeight;
+        _totalContentHeight = lines.Count * lineHeight * _zoom;
 
-        // Apply user-initiated scroll: offset is pixels scrolled up from the engine's
-        // natural bottom position.  Convert to line units (integer granularity).
-        int userScrollLines = (int)(_scrollOffsetY / lineHeight);
+        // Apply user-initiated scroll: offsets are in screen pixels, rendering is in logical pixels.
+        int userScrollLines = (int)(_scrollOffsetY / (_zoom * lineHeight));
         int bottomLine = Math.Min(scrollPos, lines.Count) - 1 - userScrollLines;
         bottomLine = Math.Max(0, bottomLine);
 
@@ -205,6 +214,13 @@ public class GameSurfaceView : View
             DrawDisplayLine(canvas, line, 0, y, viewWidth);
             y -= lineHeight;
         }
+        float islandY = 0;
+        foreach (var line in _console.HtmlIslandLines)
+        {
+            DrawDisplayLine(canvas, line, 0, islandY, viewWidth);
+            islandY += lineHeight;
+        }
+        canvas.Restore();
     }
 
     private void DrawDisplayLine(SKCanvas canvas, ConsoleDisplayLine line, float startX, float lineY, int viewWidth)
@@ -229,7 +245,14 @@ public class GameSurfaceView : View
                 }
                 else
                 {
-                    // ConsoleImagePart and others: skip rendering for now (future task)
+                    if (part is ConsoleImagePart image)
+                    {
+                        image.Draw(canvas, (int)bx, (int)lineY, _console!.ButtonIsSelected(button));
+                        if (button.IsButton && image.Width > 0)
+                            _buttonRects.Add((new SKRect(bx, lineY + image.Top, bx + image.Width, lineY + image.Bottom), button));
+                    }
+                    else if (part is ConsoleRectangleShapePart rectangle)
+                        rectangle.Draw(canvas, bx, lineY, _console!.ButtonIsSelected(button));
                     bx += part.Width;
                 }
             }
@@ -431,6 +454,24 @@ public class GameSurfaceView : View
     {
         if (e == null) return base.OnTouchEvent(e);
 
+        // Pinch takes priority over taps and scrolling.
+        _scaleDetector.OnTouchEvent(e);
+        if (_scaleDetector.IsInProgress || e.Action == MotionEventActions.PointerDown)
+            _pinchGestureActive = true;
+        if (_pinchGestureActive)
+        {
+            _isScrolling = false;
+            _overScroller.ForceFinished(true);
+            _flingHandler.RemoveCallbacks(_flingRunnable);
+            if (e.Action == MotionEventActions.Up || e.Action == MotionEventActions.Cancel)
+            {
+                _pinchGestureActive = false;
+                _velocityTracker?.Recycle();
+                _velocityTracker = null;
+            }
+            return true;
+        }
+
         // Let the gesture detector handle long-press (copy to clipboard).
         _gestureDetector.OnTouchEvent(e);
 
@@ -583,9 +624,28 @@ public class GameSurfaceView : View
         public bool OnSingleTapUp(MotionEvent? e) => false;
     }
 
+    private sealed class PinchZoomListener(GameSurfaceView owner) : ScaleGestureDetector.SimpleOnScaleGestureListener
+    {
+        public override bool OnScale(ScaleGestureDetector detector)
+        {
+            float previousZoom = owner._zoom;
+            owner._zoom = Math.Clamp(previousZoom * detector.ScaleFactor, MinZoom, MaxZoom);
+            if (Math.Abs(owner._zoom - previousZoom) > 0.001f)
+            {
+                owner._scrollOffsetY = Math.Clamp(owner._scrollOffsetY, 0f,
+                    Math.Max(0f, owner._totalContentHeight - owner.Height));
+                owner._skBitmapDirty = true;
+                owner.PostInvalidate();
+            }
+            return true;
+        }
+    }
+
     private void HandleTap(float x, float y)
     {
         if (_console == null) return;
+        x /= _zoom;
+        y /= _zoom;
 
         bool isRightClick = _rightClickMode;
         // Auto-reset right-click mode so each tap requires an explicit re-toggle.
@@ -595,7 +655,7 @@ public class GameSurfaceView : View
         {
             // Send a right-click mouse event. The engine handles this for INPUTMOUSEKEY
             // (WAITPRIM) states. Games that support MOUSEB/right-click will respond.
-            _console.MouseDown(new System.Drawing.Point((int)x, (int)y), MouseButtonRight);
+            _console.Dispatch(() => _console.MouseDown(new System.Drawing.Point((int)x, (int)y), MouseButtonRight));
             return;
         }
 
@@ -604,13 +664,17 @@ public class GameSurfaceView : View
         {
             if (bounds.Contains(x, y))
             {
-                _console.PressEnterKey(false, button.Inputs, true);
+                _console.Dispatch(() => _console.PressEnterKey(false, button.IsInteger ? button.Input.ToString() : button.Inputs, true));
                 return;
             }
         }
 
         // No text button hit: send a raw left-click for INPUTMOUSEKEY (WAITPRIM) scenarios.
-        _console.MouseDown(new System.Drawing.Point((int)x, (int)y), MouseButtonLeft);
+        _console.Dispatch(() =>
+        {
+            if (_console.IsWaitingEnterKey) _console.PressEnterKey(false, "", true);
+            else _console.MouseDown(new System.Drawing.Point((int)x, (int)y), MouseButtonLeft);
+        });
     }
 
     /// <summary>Called by AndroidConsoleHost.ScrollToBottom to reset scroll offset.</summary>
@@ -632,9 +696,6 @@ public class GameSurfaceView : View
             _velocityTracker = null;
             _overScroller.Dispose();
             _textPaint.Dispose();
-            _skCanvas?.Dispose();
-            _skBitmap?.Dispose();
-            _androidBitmap?.Recycle();
             _androidBitmap?.Dispose();
             _cjkFallback?.Dispose();
             foreach (var tf in _typefaceCache.Values)

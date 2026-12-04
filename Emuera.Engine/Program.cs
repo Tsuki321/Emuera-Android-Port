@@ -14,6 +14,8 @@ internal static class Program
     public static string WorkingDir
         => (GlobalStatic.Paths?.GameRootDirectory ?? "") + "/";
 
+    public static string ExeDir => WorkingDir;
+
     public static string CsvDir
         => WorkingDir + "csv/";
 
@@ -31,6 +33,8 @@ internal static class Program
 
     public static string FontDir
         => WorkingDir + "font/";
+
+    public static string SoundDir => WorkingDir + "sound/";
 
     public static string MusicDir
         => WorkingDir + "bgm/";

@@ -1,4 +1,5 @@
-﻿using System.IO;
+using System;
+using System.IO;
 using System.Text;
 
 namespace MinorShift.Emuera.Sub;
@@ -16,15 +17,17 @@ public static class EncodingHandler
 		{
 			// 'using var' ensures sr is disposed on every code path.
 			using var sr = new StreamReader(filePath, UTF8Encoding);
+			//Peek for detecting any BOM encoding
 			sr.Peek();
+			//If any BOM was detected durig Peek(), sr.CurrentEncoding won't be the same 
+			//as the encoding we passed as a argument
 			if (!UTF8Encoding.Equals(sr.CurrentEncoding))
 			{
 				return sr.CurrentEncoding;
 			}
-			// Read a bounded sample to detect invalid UTF-8 bytes without reading the entire file.
-			// This avoids double-reading large script files while still catching Shift-JIS content.
+			// Validate with bounded memory: Shift-JIS may follow a long ASCII header.
 			char[] sample = new char[4096];
-			sr.Read(sample, 0, sample.Length);
+			while (sr.Read(sample, 0, sample.Length) != 0) { }
 			return UTF8Encoding;
 		}
 		catch
@@ -46,9 +49,9 @@ public static class EncodingHandler
 				stream.Seek(pos, SeekOrigin.Begin);
 				return sr.CurrentEncoding;
 			}
-			// Read a bounded sample to detect invalid UTF-8 bytes without reading the entire stream.
+			// Validate the entire stream with bounded memory.
 			char[] sample = new char[4096];
-			sr.Read(sample, 0, sample.Length);
+			while (sr.Read(sample, 0, sample.Length) != 0) { }
 			stream.Seek(pos, SeekOrigin.Begin);
 			return UTF8Encoding;
 		}

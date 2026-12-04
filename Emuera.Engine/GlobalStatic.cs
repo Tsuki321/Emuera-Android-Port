@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using MinorShift.Emuera.GameProc;
@@ -30,9 +30,9 @@ internal static class GlobalStatic
 	public static IConsoleHost      ConsoleHost { get; set; }
 
 	/// <summary>Internal version string (e.g. "1.823.6.1") set by the host at startup.</summary>
-	public static string InternalEmueraVer { get; set; } = "0.0.0.0";
+	public static string InternalEmueraVer { get; set; } = "1.824.0.0";
 	/// <summary>Human-readable version text set by the host at startup.</summary>
-	public static string EmueraVerText { get; set; } = "0.0.0.0";
+	public static string EmueraVerText { get; set; } = MinorShift._Library.Sys.EmueraVersionText;
 
 	// ── Engine objects ─────────────────────────────────────────────────────
 	//Config Replace
@@ -59,6 +59,8 @@ internal static class GlobalStatic
 	//1756 Processから移動。Program.AnalysisMode用
 	public static Dictionary<string, Int64> tempDic = [];
 	#region EE_FORCE_QUIT_AND_RESTART
+	public static bool ExistPlugin;
+	public static CtrlZ ctrlZ = new();
 	public static bool ForceQuitAndRestart = false;//連続実行を防ぐ
 	#endregion
 
@@ -67,6 +69,13 @@ internal static class GlobalStatic
 #endif
 	public static void Reset()
 	{
+		Console?.Dispose();
+		Sound?.Dispose();
+		MinorShift.Emuera.Content.AppContents.UnloadContents();
+		ConfigData.ResetForGame();
+		Config.ClearFont();
+		ctrlZ = new();
+		ExistPlugin = false;
 		Process = null;
 		ConstantData = null;
 		GameBaseData = null;
