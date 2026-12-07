@@ -119,9 +119,31 @@ def check_display_controls():
     rotate_to(0)
     wait_for(lambda: find("OK"), "restored input bar in portrait")
     assert adb("logcat", "-d", "-s", "EraTW:I").count("Interpreter ready") == 1, "Rotation restarted the game"
+
+    tap("Zoom in")
+    wait_for(lambda: find("115%"), "zoomed-in indicator")
+    tap("Zoom out")
+    wait_for(lambda: find("100%"), "reset zoom indicator")
+
+    tap("Toggle text wrap")
+    tap("Toggle text wrap")
+    wait_for(lambda: find("OK"), "responsive input bar after toggling text wrap")
+
+    tap("Toggle numpad")
+    wait_for(lambda: find("0"), "expanded numpad")
+    tap("Toggle numpad")
+    wait_for(lambda: find("0") is None, "collapsed numpad")
+
+    ok_node = find("OK")
+    assert ok_node is not None
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", ok_node["bounds"]))
+    adb("shell", "input", "tap", str(max(100, x1 // 2)), str(max(100, y1 // 2)))
+    if adb("logcat", "-b", "crash", "-d").strip():
+        raise RuntimeError("Android crash buffer is not empty after surface tap")
+
     tap("Hide controls")
     wait_for(lambda: find("Show controls"), "collapsed controls before reopening the app")
-    print("Rotation kept the interpreter running and the Android three-button navigation bar hidden.")
+    print("Rotation kept the interpreter running, nav bar controls worked, and the Android three-button navigation bar stayed hidden.")
 
 
 def main():

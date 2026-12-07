@@ -1,6 +1,8 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -22,6 +24,10 @@ namespace Emuera.Android;
 public class GameActivity : ImmersiveActivity
 {
     private const string ControlsVisiblePreference = "controls_visible";
+    private const string NumpadVisiblePreference = "numpad_visible";
+    private const string ZoomScalePreference = "zoom_scale";
+    private const string TextWrapPreference = "text_wrap_enabled";
+
     private MinorShift.Emuera.Platform.EngineDispatcher? _dispatcher;
     private EmueraConsole? _console;
     private volatile bool _closing;
@@ -39,42 +45,58 @@ public class GameActivity : ImmersiveActivity
             return;
         }
 
-        // Register the game root with CrashLogger so that all subsequent exceptions
-        // (including unhandled ones) are also logged to the game folder for easy access.
         CrashLogger.SetGameRootPath(gameRoot);
-
-        // Register additional encodings (e.g. EUC-JP / code page 20932) which are
-        // not available by default on Android/.NET.
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
 
-        // 2. Create the engine console host and surface view.
-        //    Surface view is created here; EmueraConsole is created on the engine thread
-        //    AFTER LoadConfig() so that Config.ForeColor/BackColor are set before the
-        //    console's field initializers (defaultStyle, bgColor) execute.  Without this
-        //    ordering those fields get Color.Empty (A=0, transparent) and all text is
-        //    invisible on screen even though the text data is present and copyable.
         var surfaceView = new GameSurfaceView(this);
         var host = new AndroidConsoleHost(surfaceView);
 
-        // 3. Build layout: console surface + input bar
-        var rootLayout = new LinearLayout(this);
-        rootLayout.Orientation = global::Android.Widget.Orientation.Vertical;
+        var rootLayout = new LinearLayout(this)
+        {
+            Orientation = global::Android.Widget.Orientation.Vertical,
+        };
 
         var surfaceParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, 0, 1f);
         rootLayout.AddView(surfaceView, surfaceParams);
 
+        var preferences = GetPreferences(FileCreationMode.Private)!;
+        float savedZoom = preferences.GetFloat(ZoomScalePreference, 1.0f);
+        bool savedWrap = preferences.GetBoolean(TextWrapPreference, true);
+        surfaceView.ConfigureInitialViewSettings(savedZoom, savedWrap);
+
         var inputBar = new InputBarView(this);
-        // Wire the keyboard-show action so BeginWaitInput() opens the soft keyboard.
+        inputBar.UpdateViewSettings(surfaceView.Zoom, surfaceView.TextWrapEnabled);
+        inputBar.SetNumpadVisible(preferences.GetBoolean(NumpadVisiblePreference, false));
+
         host.ShowKeyboardAction = () => inputBar.RequestFocusForInput();
-        // Wire right-click toggle: pressing "R" toggles mode on the surface view
-        // and updates the button's visual to reflect the new state.
+
         inputBar.ToggleRightClickModeFunc = () =>
         {
             bool active = surfaceView.ToggleRightClickMode();
             inputBar.UpdateRightClickButtonVisual(active);
             return active;
         };
+        inputBar.ZoomInAction = () => surfaceView.ZoomIn();
+        inputBar.ZoomOutAction = () => surfaceView.ZoomOut();
+        inputBar.ResetZoomAction = () => surfaceView.ResetZoom();
+        inputBar.ToggleTextWrapAction = () => surfaceView.ToggleTextWrap();
+        inputBar.SkipAction = () => surfaceView.SendSkip();
+        inputBar.ScrollToBottomAction = () => surfaceView.ScrollToBottom();
+        inputBar.NumpadVisibilityChanged = visible =>
+            preferences.Edit()!.PutBoolean(NumpadVisiblePreference, visible)!.Apply();
+
+        surfaceView.ViewSettingsChanged += (zoom, wrap) =>
+        {
+            RunOnUiThread(() => inputBar.UpdateViewSettings(zoom, wrap));
+            preferences.Edit()!
+                .PutFloat(ZoomScalePreference, zoom)!
+                .PutBoolean(TextWrapPreference, wrap)!
+                .Apply();
+        };
+        surfaceView.RightClickModeChanged += active =>
+            RunOnUiThread(() => inputBar.UpdateRightClickButtonVisual(active));
+
         var inputParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent,
             ViewGroup.LayoutParams.WrapContent);
@@ -84,13 +106,37 @@ public class GameActivity : ImmersiveActivity
         frame.AddView(rootLayout, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
-        var showControls = new Button(this) { Text = "Show controls", TextSize = 12 };
-        showControls.SetBackgroundResource(Resource.Drawable.bg_num_btn);
-        frame.AddView(showControls, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent,
-            GravityFlags.Top | GravityFlags.End));
+        float density = Resources!.DisplayMetrics!.Density;
+        int margin = (int)(12 * density + 0.5f);
+        var showControls = new Button(this)
+        {
+            Text = "▲",
+            ContentDescription = "Show controls",
+            Alpha = 0.82f,
+        };
+        showControls.SetAllCaps(false);
+        showControls.SetMinWidth((int)(40 * density + 0.5f));
+        showControls.SetMinimumWidth((int)(40 * density + 0.5f));
+        showControls.SetMinHeight((int)(34 * density + 0.5f));
+        showControls.SetMinimumHeight((int)(34 * density + 0.5f));
+        showControls.SetPadding((int)(12 * density + 0.5f), 0, (int)(12 * density + 0.5f), 0);
+        showControls.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 13f);
+        showControls.SetTextColor(Color.White);
+        showControls.StateListAnimator = null;
 
-        var preferences = GetPreferences(FileCreationMode.Private)!;
+        var handleBg = new GradientDrawable();
+        handleBg.SetCornerRadius(18f * density);
+        handleBg.SetColor(Color.ParseColor("#D92D1B4E"));
+        handleBg.SetStroke(Math.Max(1, (int)(1 * density + 0.5f)), Color.ParseColor("#6C4AB6"));
+        showControls.Background = handleBg;
+
+        var showParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent,
+            ViewGroup.LayoutParams.WrapContent,
+            GravityFlags.Bottom | GravityFlags.End);
+        showParams.SetMargins(margin, margin, margin, margin);
+        frame.AddView(showControls, showParams);
+
         void SetControlsVisible(bool visible)
         {
             inputBar.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
@@ -126,12 +172,8 @@ public class GameActivity : ImmersiveActivity
                 GlobalStatic.Sound = new AndroidPlatformSound();
                 GlobalStatic.Lifecycle = new AndroidLifecycle(this);
                 ConfigData.Instance.LoadConfig(deferScriptArguments: true);
-                // Discover TTF/OTF/TTC files in the game's font/ directory so the
-                // engine can report them as "installed" and SkiaSharp can load them.
                 LoadCustomFonts();
                 if (_closing) return;
-                // Create EmueraConsole after LoadConfig() so that Config.ForeColor and
-                // Config.BackColor are set before the console's field initializers run.
                 _console = new EmueraConsole(host) { Dispatcher = _dispatcher };
                 if (_closing) { _console.Dispose(); return; }
                 surfaceView.SetConsole(_console);
@@ -148,10 +190,6 @@ public class GameActivity : ImmersiveActivity
         });
     }
 
-    /// <summary>
-    /// Displays an error dialog showing the engine crash details so the user
-    /// can see what went wrong even when no text was printed to the console.
-    /// </summary>
     private void ShowEngineCrashDialog(Exception ex, string gameRoot)
     {
         if (IsFinishing || IsDestroyed) return;
@@ -181,13 +219,6 @@ public class GameActivity : ImmersiveActivity
         base.OnDestroy();
     }
 
-    // ── Font discovery ────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Scans the game's <c>font/</c> directory for TTF/OTF/TTC files and registers
-    /// them in <see cref="GlobalStatic.CustomFontPaths"/> / <see cref="GlobalStatic.CustomFontFamilyNames"/>
-    /// so the engine can report them as "installed" and <see cref="Views.GameSurfaceView"/> can load them.
-    /// </summary>
     private static void LoadCustomFonts()
     {
         var fontDir = MinorShift.Emuera.Program.FontDir;
@@ -199,7 +230,6 @@ public class GameActivity : ImmersiveActivity
             if (ext != ".ttf" && ext != ".otf" && ext != ".ttc") continue;
             try
             {
-                // Load temporarily just to read the family name, then dispose.
                 var tf = SKTypeface.FromFile(file);
                 if (tf != null)
                 {
@@ -208,7 +238,7 @@ public class GameActivity : ImmersiveActivity
                     tf.Dispose();
                 }
             }
-            catch { /* skip unreadable font files */ }
+            catch { }
         }
     }
 }

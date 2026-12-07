@@ -28,8 +28,8 @@ public class AndroidConsoleHost : IConsoleHost
 
     public bool IsAvailable => true;
 
-    public int ConsoleWidth => _view.Width > 0 ? _view.Width : MinorShift.Emuera.Config.WindowX;
-    public int ConsoleHeight => _view.Height > 0 ? _view.Height : MinorShift.Emuera.Config.LineHeight * 30;
+    public int ConsoleWidth => _view.Width > 0 ? Math.Max(1, (int)Math.Ceiling(_view.Width / _view.Zoom)) : MinorShift.Emuera.Config.WindowX;
+    public int ConsoleHeight => _view.Height > 0 ? Math.Max(1, (int)Math.Ceiling(_view.Height / _view.Zoom)) : MinorShift.Emuera.Config.LineHeight * 30;
 
     /// <summary>
     /// Optional action invoked by <see cref="BeginWaitInput"/> to show the soft keyboard.
