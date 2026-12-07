@@ -6,6 +6,7 @@ using Android.Views;
 using Android.Widget;
 using SkiaSharp;
 using MinorShift.Emuera;
+using MinorShift.Emuera.GameProc;
 using MinorShift.Emuera.GameView;
 using MinorShift.Emuera.Platform;
 using System.Runtime.InteropServices;
@@ -921,7 +922,7 @@ public class GameSurfaceView : View
                 float dy = y - _lastTouchY;
                 float touchSlop = 8f * (Resources?.DisplayMetrics?.Density ?? 2f);
 
-                if (_isScrolling || MathF.Hypot(x - _downX, y - _downY) > touchSlop)
+                if (_isScrolling || MathF.Sqrt((x - _downX) * (x - _downX) + (y - _downY) * (y - _downY)) > touchSlop)
                 {
                     if (!_isScrolling)
                     {

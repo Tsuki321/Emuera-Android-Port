@@ -226,7 +226,7 @@ public class GameActivity : ImmersiveActivity
 
         foreach (var file in Directory.GetFiles(fontDir, "*.*", SearchOption.TopDirectoryOnly))
         {
-            var ext = Path.GetExtension(file).ToLowerInvariant();
+            var ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
             if (ext != ".ttf" && ext != ".otf" && ext != ".ttc") continue;
             try
             {
