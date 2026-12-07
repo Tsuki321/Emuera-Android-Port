@@ -52,7 +52,13 @@ public class InputBarView : LinearLayout
         int padV = DpToPx(context, 5);
         inner.SetPadding(padH, padV, padH, padV);
 
-        // ── 1. Compact scrollable action toolbar ───────────────────────────
+        // ── 1. Compact action toolbar (scrollable tools + pinned hide button) ──
+        var toolbarContainer = new LinearLayout(context)
+        {
+            Orientation = global::Android.Widget.Orientation.Horizontal,
+        };
+        toolbarContainer.SetGravity(GravityFlags.CenterVertical);
+
         var toolbarScroll = new HorizontalScrollView(context)
         {
             HorizontalScrollBarEnabled = false,
@@ -63,29 +69,29 @@ public class InputBarView : LinearLayout
         };
         toolbar.SetGravity(GravityFlags.CenterVertical);
 
-        int btnHeight = DpToPx(context, 34);
-        int btnGap = DpToPx(context, 4);
+        int btnHeight = DpToPx(context, 32);
+        int btnGap = DpToPx(context, 3);
 
-        LayoutParams ToolParams(int widthDp = -2)
+        LayoutParams ToolParams()
         {
-            var lp = new LayoutParams(widthDp < 0 ? LayoutParams.WrapContent : DpToPx(context, widthDp), btnHeight);
+            var lp = new LayoutParams(LayoutParams.WrapContent, btnHeight);
             lp.MarginEnd = btnGap;
             return lp;
         }
 
-        var zoomOutBtn = CreateToolButton(context, "−", "Zoom out", 34);
+        var zoomOutBtn = CreateToolButton(context, "−", "Zoom out", 30);
         zoomOutBtn.Click += (_, _) => ZoomOutAction?.Invoke();
         toolbar.AddView(zoomOutBtn, ToolParams());
 
-        _zoomLabelBtn = CreateToolButton(context, "100%", "Reset zoom", 50);
+        _zoomLabelBtn = CreateToolButton(context, "100%", "Reset zoom", 42);
         _zoomLabelBtn.Click += (_, _) => ResetZoomAction?.Invoke();
         toolbar.AddView(_zoomLabelBtn, ToolParams());
 
-        var zoomInBtn = CreateToolButton(context, "+", "Zoom in", 34);
+        var zoomInBtn = CreateToolButton(context, "+", "Zoom in", 30);
         zoomInBtn.Click += (_, _) => ZoomInAction?.Invoke();
         toolbar.AddView(zoomInBtn, ToolParams());
 
-        _wrapBtn = CreateToolButton(context, "Wrap", "Toggle text wrap", 50);
+        _wrapBtn = CreateToolButton(context, "Wrap", "Toggle text wrap", 40);
         _wrapBtn.Click += (_, _) =>
         {
             bool enabled = ToggleTextWrapAction?.Invoke() ?? true;
@@ -93,11 +99,11 @@ public class InputBarView : LinearLayout
         };
         toolbar.AddView(_wrapBtn, ToolParams());
 
-        var skipBtn = CreateToolButton(context, "≫", "Skip text", 36);
+        var skipBtn = CreateToolButton(context, "≫", "Skip text", 30);
         skipBtn.Click += (_, _) => SkipAction?.Invoke();
         toolbar.AddView(skipBtn, ToolParams());
 
-        _rightClickBtn = CreateToolButton(context, "R", "Right click mode", 34);
+        _rightClickBtn = CreateToolButton(context, "R", "Right click mode", 30);
         _rightClickBtn.SetTypeface(null, TypefaceStyle.Bold);
         _rightClickBtn.Click += (_, _) =>
         {
@@ -106,7 +112,7 @@ public class InputBarView : LinearLayout
         };
         toolbar.AddView(_rightClickBtn, ToolParams());
 
-        _numpadToggleBtn = CreateToolButton(context, "123", "Toggle numpad", 42);
+        _numpadToggleBtn = CreateToolButton(context, "123", "Toggle numpad", 34);
         _numpadToggleBtn.Click += (_, _) =>
         {
             SetNumpadVisible(!_numpadVisible);
@@ -114,20 +120,25 @@ public class InputBarView : LinearLayout
         };
         toolbar.AddView(_numpadToggleBtn, ToolParams());
 
-        var bottomBtn = CreateToolButton(context, "↓", "Scroll to bottom", 34);
+        var bottomBtn = CreateToolButton(context, "↓", "Scroll to bottom", 30);
         bottomBtn.Click += (_, _) => ScrollToBottomAction?.Invoke();
-        toolbar.AddView(bottomBtn, ToolParams());
-
-        var hideBtn = CreateToolButton(context, "▾", "Hide controls", 34);
-        var hideParams = new LayoutParams(LayoutParams.WrapContent, btnHeight);
-        hideBtn.Click += (_, _) => HideControlsAction?.Invoke();
-        toolbar.AddView(hideBtn, hideParams);
+        toolbar.AddView(bottomBtn, new LayoutParams(LayoutParams.WrapContent, btnHeight));
 
         toolbarScroll.AddView(toolbar, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
-        var toolbarParams = new LayoutParams(LayoutParams.MatchParent, DpToPx(context, 40));
+        toolbarContainer.AddView(toolbarScroll, new LayoutParams(0, LayoutParams.WrapContent, 1f));
+
+        var hideBtn = CreateToolButton(context, "▾", "Hide controls", 30);
+        var hideParams = new LayoutParams(LayoutParams.WrapContent, btnHeight)
+        {
+            MarginStart = DpToPx(context, 4),
+        };
+        hideBtn.Click += (_, _) => HideControlsAction?.Invoke();
+        toolbarContainer.AddView(hideBtn, hideParams);
+
+        var toolbarParams = new LayoutParams(LayoutParams.MatchParent, DpToPx(context, 38));
         toolbarParams.BottomMargin = DpToPx(context, 4);
-        inner.AddView(toolbarScroll, toolbarParams);
+        inner.AddView(toolbarContainer, toolbarParams);
 
         // ── 2. Compact text input row ──────────────────────────────────────
         var textRow = new LinearLayout(context)
@@ -235,8 +246,8 @@ public class InputBarView : LinearLayout
         btn.SetMinimumWidth(DpToPx(context, minWidthDp));
         btn.SetMinHeight(0);
         btn.SetMinimumHeight(0);
-        btn.SetPadding(DpToPx(context, 8), 0, DpToPx(context, 8), 0);
-        btn.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12.5f);
+        btn.SetPadding(DpToPx(context, 5), 0, DpToPx(context, 5), 0);
+        btn.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 11.5f);
         btn.SetTextColor(Color.ParseColor("#E4D8FA"));
         btn.StateListAnimator = null;
         btn.Background = CreatePillDrawable(context, "#2B1A47", "#4A2E8A");
